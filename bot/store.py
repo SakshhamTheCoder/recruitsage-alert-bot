@@ -257,6 +257,10 @@ class Store:
         row = self._db.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
         return row["value"] if row else None
 
+    def delete_meta(self, key: str) -> None:
+        self._db.execute("DELETE FROM meta WHERE key = ?", (key,))
+        self._db.commit()
+
     def set_meta(self, key: str, value: str) -> None:
         self._db.execute(
             """

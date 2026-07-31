@@ -53,27 +53,42 @@ def _optional_int(name: str) -> int | None:
         raise ConfigError(f"{name} must be a numeric Discord ID, got {raw!r}.") from exc
 
 
-def _parse_clock(name: str, default: str) -> time:
-    raw = os.environ.get(name, default).strip()
+def parse_clock(raw: str) -> time:
+    """Parse an HH:MM clock time. Shared by env loading and /config set."""
     try:
-        hour, minute = (int(part) for part in raw.split(":", 1))
+        hour, minute = (int(part) for part in raw.strip().split(":", 1))
         return time(hour, minute)
     except (ValueError, TypeError) as exc:
-        raise ConfigError(f"{name} must look like HH:MM, got {raw!r}.") from exc
+        raise ConfigError(f"Expected a time like 07:00, got {raw!r}.") from exc
 
 
-def _parse_offsets(raw: str) -> list[float]:
+def parse_offsets(raw: str) -> list[float]:
+    """Parse a comma-separated list of hours-before-deadline, longest first."""
     try:
         offsets = [float(part) for part in raw.split(",") if part.strip()]
     except ValueError as exc:
         raise ConfigError(
-            f"NUDGE_OFFSETS_HOURS must be a comma-separated list of hours, got {raw!r}."
+            f"Expected a comma-separated list of hours like 48,24,6,2 — got {raw!r}."
         ) from exc
     if not offsets:
-        raise ConfigError("NUDGE_OFFSETS_HOURS must list at least one offset.")
+        raise ConfigError("At least one reminder offset is required.")
     if any(offset <= 0 for offset in offsets):
-        raise ConfigError("NUDGE_OFFSETS_HOURS values must be greater than zero.")
-    return sorted(offsets, reverse=True)
+        raise ConfigError("Reminder offsets must be greater than zero.")
+    return sorted(set(offsets), reverse=True)
+
+
+def _parse_clock(name: str, default: str) -> time:
+    try:
+        return parse_clock(os.environ.get(name, default))
+    except ConfigError as exc:
+        raise ConfigError(f"{name}: {exc}") from exc
+
+
+def _parse_offsets(raw: str) -> list[float]:
+    try:
+        return parse_offsets(raw)
+    except ConfigError as exc:
+        raise ConfigError(f"NUDGE_OFFSETS_HOURS: {exc}") from exc
 
 
 @dataclass(frozen=True)

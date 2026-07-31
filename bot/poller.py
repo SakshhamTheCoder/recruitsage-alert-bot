@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 import discord
 
 from .config import Config
+from .settings import Settings
 from .portal import Job, PortalAuthError, PortalClient, PortalError
 from .scheduling import due_nudges, plan_announcement
 from .store import Store
@@ -30,9 +31,17 @@ MAX_INDIVIDUAL_MENTIONS = 40
 
 
 class AlertService:
-    def __init__(self, bot: discord.Client, config: Config, store: Store, portal: PortalClient):
+    def __init__(
+        self,
+        bot: discord.Client,
+        config: Config,
+        settings: Settings,
+        store: Store,
+        portal: PortalClient,
+    ):
         self._bot = bot
         self._config = config
+        self._settings = settings
         self._store = store
         self._portal = portal
         # Latest fetch, kept in memory so reminders can render a full posting
@@ -95,16 +104,16 @@ class AlertService:
         # window opens regardless, so discovering it at 07:00 is the same
         # outcome with none of the overnight traffic.
         now = self._now()
-        if not self._config.active_window.contains(now):
+        if not self._settings.active_window.contains(now):
             if not self._quiet_hours_logged:
                 self._quiet_hours_logged = True
-                resumes = self._config.active_window.next_active(now)
+                resumes = self._settings.active_window.next_active(now)
                 log.info("Outside active hours — next portal check at %s", resumes.strftime("%H:%M"))
             return
         self._quiet_hours_logged = False
 
         try:
-            jobs = await self._portal.fetch_jobs(self._config.target_batch)
+            jobs = await self._portal.fetch_jobs(self._settings.target_batch)
         except PortalAuthError as exc:
             await self._report_auth_failure(str(exc))
             return
@@ -124,7 +133,7 @@ class AlertService:
                 # re-announced.
                 self._store.record_job(job, announce_at=now)
                 continue
-            announce_at = plan_announcement(now, self._localise(job.deadline), self._config.active_window)
+            announce_at = plan_announcement(now, self._localise(job.deadline), self._settings.active_window)
             self._store.record_job(job, announce_at=announce_at)
             log.info(
                 "New posting %s (%s) — announcing at %s",
@@ -189,8 +198,8 @@ class AlertService:
             anchor = self._localise(self._store.first_seen_for(job_id)) or now
             for nudge in due_nudges(
                 deadline,
-                self._config.nudge_offsets_hours,
-                self._config.active_window,
+                self._settings.nudge_offsets_hours,
+                self._settings.active_window,
                 anchor=anchor,
                 now=now,
             ):

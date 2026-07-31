@@ -14,6 +14,7 @@ from discord.ext import commands, tasks
 from .config import Config, ConfigError
 from .poller import AlertService
 from .portal import PortalClient, SupabaseSession, browser_headers
+from .settings import Settings
 from .store import Store
 from .ui import register as register_views
 from .ui.commands import register_commands
@@ -33,6 +34,7 @@ class AlertBot(commands.Bot):
 
         self.config = config
         self.store = store
+        self.settings = Settings(config, store)
         self._http_client: httpx.AsyncClient | None = None
         self.service: AlertService | None = None
 
@@ -50,10 +52,10 @@ class AlertBot(commands.Bot):
             on_token_rotated=lambda token: self.store.set_meta(REFRESH_TOKEN_KEY, token),
         )
         portal = PortalClient(self.config.portal_api_url, session, self._http_client)
-        self.service = AlertService(self, self.config, self.store, portal)
+        self.service = AlertService(self, self.config, self.settings, self.store, portal)
 
         register_views(self)
-        self.poll_loop.change_interval(minutes=self.config.poll_interval_minutes)
+        self.poll_loop.change_interval(minutes=self.settings.poll_interval_minutes)
         self.poll_loop.start()
         self.dispatch_loop.start()
 

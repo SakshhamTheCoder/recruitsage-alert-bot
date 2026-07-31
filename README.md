@@ -154,8 +154,18 @@ All replies are ephemeral — only you see them.
 - `/job <query>` — find a posting by company or role. A single match comes back
   with its buttons attached, which is how you mark a posting that predates the
   bot or that you scrolled past
+- `/jobs` — every tracked posting, paged, showing your status on each
 - `/status` — session health, when the portal was last checked, how much is
   being tracked, and your own totals
+- `/config show` · `/config set` · `/config reset` — change behaviour without
+  editing `.env` or restarting. Owner only, since anyone else could otherwise
+  silence the whole server's reminders
+
+Four settings can be changed at runtime: reminder offsets, active hours, poll
+interval, and target batch. Values are validated before being saved, so a bad
+one is rejected without disturbing what is running, and changes persist across
+restarts. Everything else — Discord IDs, portal credentials — stays in `.env`,
+because a bot that can reconfigure its own connection can disconnect itself.
 
 ## Testing the alert path
 
