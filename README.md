@@ -147,8 +147,30 @@ posting.
 
 ## Commands
 
-- `/pending` — postings still open that you have not applied to or skipped.
-  Only you see the reply.
+All replies are ephemeral — only you see them.
+
+- `/pending` — postings still open that you have not applied to or skipped
+- `/applied` — what you have marked as applied
+- `/job <query>` — find a posting by company or role. A single match comes back
+  with its buttons attached, which is how you mark a posting that predates the
+  bot or that you scrolled past
+- `/status` — session health, when the portal was last checked, how much is
+  being tracked, and your own totals
+
+## Testing the alert path
+
+Seeding marks everything as already announced, so announcements and buttons are
+not exercised until a genuinely new posting appears. To watch the whole chain
+now:
+
+```bash
+.venv/bin/python -m scripts.unseed              # list stored postings
+.venv/bin/python -m scripts.unseed goldman      # re-queue one
+```
+
+It is announced on the next dispatch tick, within a minute, provided you are
+inside active hours. Reminder history for that posting is cleared too, so it
+behaves exactly like a fresh discovery.
 
 ## Configuration
 

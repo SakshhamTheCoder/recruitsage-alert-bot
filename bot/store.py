@@ -130,6 +130,53 @@ class Store:
         ).fetchall()
         return {row["id"] for row in rows}
 
+    def search_jobs(self, text: str, limit: int = 10) -> list[sqlite3.Row]:
+        """Postings whose title or company contains `text`, soonest first."""
+        pattern = f"%{text.strip()}%"
+        return self._db.execute(
+            """
+            SELECT id, title, company, deadline_utc, announced_at_utc
+            FROM jobs
+            WHERE title LIKE ? OR company LIKE ?
+            ORDER BY deadline_utc IS NULL, deadline_utc
+            LIMIT ?
+            """,
+            (pattern, pattern, limit),
+        ).fetchall()
+
+    def reset_announcement(self, job_id: str, announce_at: datetime) -> None:
+        """Put a posting back in the queue as though it had never been sent.
+
+        Clears the reminder history too, so the posting behaves exactly like a
+        fresh discovery rather than one whose nudges were already spent.
+        """
+        self._db.execute(
+            """
+            UPDATE jobs
+            SET announced_at_utc = NULL, message_id = NULL, announce_at_utc = ?
+            WHERE id = ?
+            """,
+            (announce_at.astimezone(timezone.utc).isoformat(), job_id),
+        )
+        self._db.execute("DELETE FROM sent_alerts WHERE job_id = ?", (job_id,))
+        self._db.commit()
+
+    def user_totals(self, discord_user_id: int) -> tuple[int, int]:
+        """(applied, skipped) across every posting, for this user."""
+        rows = self._db.execute(
+            "SELECT status, COUNT(*) AS total FROM user_job_status WHERE discord_user_id = ? GROUP BY status",
+            (discord_user_id,),
+        ).fetchall()
+        counts = {row["status"]: row["total"] for row in rows}
+        return counts.get("applied", 0), counts.get("skipped", 0)
+
+    def jobs_applied_by(self, discord_user_id: int) -> set[str]:
+        rows = self._db.execute(
+            "SELECT job_id FROM user_job_status WHERE discord_user_id = ? AND status = 'applied'",
+            (discord_user_id,),
+        ).fetchall()
+        return {row["job_id"] for row in rows}
+
     def first_seen_for(self, job_id: str) -> datetime | None:
         """When the posting was discovered. Anchors the reminder schedule so it
         stays identical across restarts."""

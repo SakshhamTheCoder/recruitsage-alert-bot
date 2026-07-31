@@ -40,6 +40,33 @@ class AlertService:
         self._jobs: dict[str, Job] = {}
         self._auth_failure_reported = False
         self._quiet_hours_logged = False
+        self._last_poll: datetime | None = None
+
+    @property
+    def last_poll(self) -> datetime | None:
+        return self._last_poll
+
+    @property
+    def tracked_count(self) -> int:
+        return len(self._jobs)
+
+    @property
+    def session_healthy(self) -> bool:
+        return not self._auth_failure_reported
+
+    def tracked_jobs(self) -> list[Job]:
+        return list(self._jobs.values())
+
+    def find_jobs(self, query: str, limit: int = 25) -> list[Job]:
+        """Postings whose company or title contains `query`, soonest first."""
+        needle = query.strip().casefold()
+        undated = datetime.max.replace(tzinfo=timezone.utc)
+        matches = [
+            job
+            for job in self._jobs.values()
+            if needle in job.company.casefold() or needle in job.title.casefold()
+        ]
+        return sorted(matches, key=lambda job: job.deadline or undated)[:limit]
 
     def _now(self) -> datetime:
         return datetime.now(self._config.timezone)
@@ -86,6 +113,7 @@ class AlertService:
             return
 
         self._auth_failure_reported = False
+        self._last_poll = now
         self._jobs = {job.id: job for job in jobs}
 
         known = self._store.known_job_ids()

@@ -77,6 +77,10 @@ class _StatusButton(
         message = interaction.message
         if message is None or not message.embeds:
             return
+        if message.flags.ephemeral:
+            # An ephemeral reply (from /job) cannot be edited this way. The
+            # click is recorded either way; only the visible tally is skipped.
+            return
         embed = message.embeds[0]
         embed.set_footer(text=footer_text(applied, skipped))
         try:

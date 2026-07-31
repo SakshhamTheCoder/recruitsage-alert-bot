@@ -15,7 +15,8 @@ from .config import Config, ConfigError
 from .poller import AlertService
 from .portal import PortalClient, SupabaseSession, browser_headers
 from .store import Store
-from .ui import job_embed, register as register_views
+from .ui import register as register_views
+from .ui.commands import register_commands
 
 log = logging.getLogger("recruitsage")
 
@@ -92,31 +93,6 @@ class AlertBot(commands.Bot):
         await self.wait_until_ready()
 
 
-def _register_commands(bot: AlertBot) -> None:
-    @bot.tree.command(name="pending", description="Open postings you have not applied to yet")
-    async def pending(interaction: discord.Interaction) -> None:
-        service = bot.service
-        if service is None:
-            await interaction.response.send_message("Still starting up.", ephemeral=True)
-            return
-
-        open_jobs = service.jobs_open_for(interaction.user.id)
-
-        if not open_jobs:
-            await interaction.response.send_message(
-                "Nothing outstanding — you're on top of everything.", ephemeral=True
-            )
-            return
-
-        embeds = [job_embed(job, *bot.store.applied_counts(job.id)) for job in open_jobs[:5]]
-        note = "" if len(open_jobs) <= 5 else f"\nShowing 5 of {len(open_jobs)}."
-        await interaction.response.send_message(
-            f"**{len(open_jobs)} posting(s) still open for you.**{note}",
-            embeds=embeds,
-            ephemeral=True,
-        )
-
-
 async def _run() -> int:
     logging.basicConfig(
         level=logging.INFO,
@@ -131,7 +107,7 @@ async def _run() -> int:
 
     store = Store(config.database_path)
     bot = AlertBot(config, store)
-    _register_commands(bot)
+    register_commands(bot)
 
     try:
         await bot.start(config.discord_token)
