@@ -108,11 +108,40 @@ python -m bot
 
 ## Deploying to a VPS
 
+Debian and Ubuntu refuse `pip install` into the system Python (PEP 668), so use
+a virtual environment:
+
 ```bash
-docker compose up -d --build
+sudo apt install -y python3-venv        # if python3 -m venv fails
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+chmod 600 .env                          # it holds your portal token
 ```
 
-Keep the `data/` volume — it holds the alert history and the current refresh
+Run the one-time setup with that interpreter:
+
+```bash
+.venv/bin/python -m scripts.link_session
+.venv/bin/python -m scripts.seed
+```
+
+Then either **systemd**:
+
+```bash
+sudo cp deploy/recruitsage-bot.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now recruitsage-bot
+journalctl -u recruitsage-bot -f
+```
+
+or **Docker**, which needs no venv at all:
+
+```bash
+docker compose up -d --build
+docker compose logs -f
+```
+
+Either way, keep `data/` — it holds the alert history and the current refresh
 token. Losing it means re-linking the session and re-announcing every open
 posting.
 

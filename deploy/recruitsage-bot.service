@@ -1,0 +1,43 @@
+# systemd unit for running the bot directly, without Docker.
+#
+#   sudo cp deploy/recruitsage-bot.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now recruitsage-bot
+#
+# Adjust User and the two paths if you cloned somewhere other than
+# /home/sakshham/recruitsage-alert-bot.
+
+[Unit]
+Description=RecruitSage placement alert bot
+Documentation=https://github.com/SakshhamTheCoder/recruitsage-alert-bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=sakshham
+WorkingDirectory=/home/sakshham/recruitsage-alert-bot
+ExecStart=/home/sakshham/recruitsage-alert-bot/.venv/bin/python -m bot
+
+# Discord drops connections routinely; always come back.
+Restart=always
+RestartSec=10s
+# Do not give up permanently if the network flaps repeatedly at boot.
+StartLimitIntervalSec=0
+
+# The refresh token in .env and data/ is worth this much isolation.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/sakshham/recruitsage-alert-bot/data
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=recruitsage-bot
+
+[Install]
+WantedBy=multi-user.target
