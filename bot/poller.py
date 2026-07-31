@@ -39,6 +39,7 @@ class AlertService:
         # without denormalising every field into SQLite.
         self._jobs: dict[str, Job] = {}
         self._auth_failure_reported = False
+        self._quiet_hours_logged = False
 
     def _now(self) -> datetime:
         return datetime.now(self._config.timezone)
@@ -62,6 +63,19 @@ class AlertService:
     # -- portal side -------------------------------------------------------
 
     async def poll_portal(self) -> None:
+        # Don't read the portal at hours you could not act on anyway. Nothing is
+        # lost: a posting found at 03:00 has its announcement held until the
+        # window opens regardless, so discovering it at 07:00 is the same
+        # outcome with none of the overnight traffic.
+        now = self._now()
+        if not self._config.active_window.contains(now):
+            if not self._quiet_hours_logged:
+                self._quiet_hours_logged = True
+                resumes = self._config.active_window.next_active(now)
+                log.info("Outside active hours — next portal check at %s", resumes.strftime("%H:%M"))
+            return
+        self._quiet_hours_logged = False
+
         try:
             jobs = await self._portal.fetch_jobs(self._config.target_batch)
         except PortalAuthError as exc:
@@ -75,7 +89,6 @@ class AlertService:
         self._jobs = {job.id: job for job in jobs}
 
         known = self._store.known_job_ids()
-        now = self._now()
         for job in jobs:
             if job.id in known:
                 # Refreshes the title and deadline. The stored announce time is
