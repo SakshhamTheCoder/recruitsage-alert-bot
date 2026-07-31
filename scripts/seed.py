@@ -20,7 +20,13 @@ from datetime import datetime
 import httpx
 
 from bot.config import Config, ConfigError
-from bot.portal import PortalAuthError, PortalClient, PortalError, SupabaseSession
+from bot.portal import (
+    PortalAuthError,
+    PortalClient,
+    PortalError,
+    SupabaseSession,
+    browser_headers,
+)
 from bot.store import Store
 
 REFRESH_TOKEN_KEY = "portal_refresh_token"
@@ -35,7 +41,7 @@ async def seed() -> int:
 
     store = Store(config.database_path)
     try:
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx.AsyncClient(timeout=30.0, headers=browser_headers()) as client:
             session = SupabaseSession(
                 api_url=config.portal_api_url,
                 anon_key=config.portal_anon_key,

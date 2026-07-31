@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import random
 import sys
 
 import discord
@@ -12,7 +13,7 @@ from discord.ext import commands, tasks
 
 from .config import Config, ConfigError
 from .poller import AlertService
-from .portal import PortalClient, SupabaseSession
+from .portal import PortalClient, SupabaseSession, browser_headers
 from .store import Store
 from .ui import job_embed, register as register_views
 
@@ -35,7 +36,7 @@ class AlertBot(commands.Bot):
         self.service: AlertService | None = None
 
     async def setup_hook(self) -> None:
-        self._http_client = httpx.AsyncClient(timeout=30.0)
+        self._http_client = httpx.AsyncClient(timeout=30.0, headers=browser_headers())
 
         # A token rotated on refresh must be persisted, or the session dies at
         # the next restart. The stored value wins over .env for the same reason.
@@ -69,6 +70,10 @@ class AlertBot(commands.Bot):
 
     @tasks.loop(minutes=15)
     async def poll_loop(self) -> None:
+        # Requests landing on the exact same second of every quarter hour are
+        # the one pattern no person produces. Spread each check over the couple
+        # of minutes after it is due.
+        await asyncio.sleep(random.uniform(0, 150))
         try:
             await self.service.poll_portal()  # type: ignore[union-attr]
         except Exception:

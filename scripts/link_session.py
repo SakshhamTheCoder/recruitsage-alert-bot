@@ -23,6 +23,8 @@ from pathlib import Path
 
 import httpx
 
+from bot.portal import browser_headers
+
 PORTAL = "https://recruit.thapar.edu"
 API_URL = "https://api.recruit.thapar.edu"
 ENV_PATH = Path(__file__).resolve().parent.parent / ".env"
@@ -89,7 +91,7 @@ async def verify(refresh_token: str, anon_key: str) -> str:
     Supabase rotates refresh tokens on use, so the value we store must be the
     *new* one -- writing back the pasted token would store a spent credential.
     """
-    async with httpx.AsyncClient(timeout=30.0) as client:
+    async with httpx.AsyncClient(timeout=30.0, headers=browser_headers()) as client:
         response = await client.post(
             f"{API_URL}/auth/v1/token",
             params={"grant_type": "refresh_token"},
