@@ -82,14 +82,13 @@ class Config:
     guild_id: int
     announce_channel_id: int
     batch_role_id: int | None
-    # The Discord account tied to PORTAL_EMAIL. Its application status is read
-    # from the portal directly; everyone else relies on the buttons.
+    # Who to DM if the portal session dies, and the fallback ping target when
+    # role membership is unavailable.
     owner_discord_id: int
 
     portal_api_url: str
     portal_anon_key: str
     portal_refresh_token: str
-    portal_email: str
 
     target_batch: str
     timezone: ZoneInfo
@@ -121,7 +120,6 @@ class Config:
             portal_api_url=os.environ.get("PORTAL_API_URL", DEFAULT_API_URL).rstrip("/"),
             portal_anon_key=_required("PORTAL_ANON_KEY"),
             portal_refresh_token=_required("PORTAL_REFRESH_TOKEN"),
-            portal_email=_required("PORTAL_EMAIL").lower(),
             target_batch=os.environ.get("TARGET_BATCH", "2027").strip(),
             timezone=timezone,
             active_window=ActiveWindow(

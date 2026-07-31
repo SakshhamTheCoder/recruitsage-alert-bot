@@ -12,30 +12,32 @@ reads, so it only ever sees what you can see.
 
 - `jobs_posted` + `job_eligibilities` → postings open to your batch
 - `job_availabilities.application_deadline` → when to remind you
-- `applications` → **whether you already applied**
 
-That last table is why you mostly will not need the buttons: the bot checks
-your real application status every 15 minutes and stops reminding you on its
-own.
+The portal is used to *find* postings, and for nothing else. It is read-only,
+and the bot never looks at anyone's application records.
 
 ## Knowing when to stop alerting
 
-Three signals, strongest first:
+The buttons are the only signal, for everyone including you:
 
-| Signal | Applies to | Set by |
-| --- | --- | --- |
-| Portal application record | You | Detected automatically |
-| **I applied** button | Anyone in the server | One click |
-| **Not for me** button | Anyone in the server | One click |
+| Button | Effect |
+| --- | --- |
+| **I applied** | Stops all reminders for that posting, for you |
+| **Not for me** | Same, for postings you are skipping |
+
+This is deliberate: reminders keep coming until *you say so*, regardless of
+what the portal thinks. Applying on the website does not silence the bot —
+pressing the button does. That way the reminder stops when you have decided
+you are done, not when a row appears in a database.
 
 Buttons are per-person, so your reminders stopping does not stop your friends'.
 Reminders `@`-mention only the people who have not settled a posting yet, and a
 reminder with nobody left to mention is dropped rather than sent. Clicking the
 same button again undoes it.
 
-Only your own account is auto-detected. Doing it for friends would mean asking
-them to hand over their portal login tokens, which is not worth it for one
-click — so they use the buttons.
+There is no way to detect a friend's application status without holding their
+portal login, and row-level security means one account can never see another's
+records — so buttons are the mechanism for everybody.
 
 ## When alerts arrive
 

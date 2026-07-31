@@ -64,7 +64,6 @@ class AlertService:
     async def poll_portal(self) -> None:
         try:
             jobs = await self._portal.fetch_jobs(self._config.target_batch)
-            applied_ids = await self._portal.fetch_applied_job_ids(self._config.portal_email)
         except PortalAuthError as exc:
             await self._report_auth_failure(str(exc))
             return
@@ -92,10 +91,6 @@ class AlertService:
                 job.company,
                 announce_at.isoformat(),
             )
-
-        # The portal is the source of truth for the owner's own applications,
-        # in both directions: applying silences a posting, withdrawing revives it.
-        self._store.sync_portal_applications(self._config.owner_discord_id, applied_ids)
 
     def _localise(self, moment: datetime | None) -> datetime | None:
         return moment.astimezone(self._config.timezone) if moment else None

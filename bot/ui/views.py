@@ -60,7 +60,7 @@ class _StatusButton(
                 else "Undone — this posting is back in your reminders."
             )
         else:
-            store.set_status(user_id, self.job_id, self.status, source="button")
+            store.set_status(user_id, self.job_id, self.status)
             message = (
                 "Marked as applied. No more reminders for this one."
                 if self.status == APPLIED

@@ -84,62 +84,28 @@ class TestAlertDeduplication:
 
 class TestApplicationStatus:
     def test_applied_users_are_excluded_from_reminders(self, store):
-        store.set_status(ALICE, "job-1", "applied", source="portal")
+        store.set_status(ALICE, "job-1", "applied")
         assert store.users_settled_on("job-1") == {ALICE}
         assert store.status_for(ALICE, "job-1") == "applied"
         assert store.status_for(BOB, "job-1") is None
 
     def test_skipping_also_stops_reminders(self, store):
-        store.set_status(BOB, "job-1", "skipped", source="button")
+        store.set_status(BOB, "job-1", "skipped")
         assert store.users_settled_on("job-1") == {BOB}
 
     def test_status_is_per_job_not_global(self, store):
-        store.set_status(ALICE, "job-1", "applied", source="button")
+        store.set_status(ALICE, "job-1", "applied")
         assert store.users_settled_on("job-2") == set()
 
-    def test_portal_confirmation_overrides_a_manual_skip(self, store):
-        store.set_status(ALICE, "job-1", "skipped", source="button")
-        store.set_status(ALICE, "job-1", "applied", source="portal")
-        assert store.status_for(ALICE, "job-1") == "applied"
-        assert store.applied_counts("job-1") == (1, 0)
-
     def test_clearing_puts_a_user_back_in_the_reminder_list(self, store):
-        store.set_status(ALICE, "job-1", "applied", source="button")
+        store.set_status(ALICE, "job-1", "applied")
         store.clear_status(ALICE, "job-1")
         assert store.status_for(ALICE, "job-1") is None
         assert store.users_settled_on("job-1") == set()
 
-    def test_portal_sync_records_applications(self, store):
-        store.sync_portal_applications(ALICE, {"job-1", "job-2"})
-        assert store.users_settled_on("job-1") == {ALICE}
-        assert store.status_for(ALICE, "job-2") == "applied"
-
-    def test_withdrawing_on_the_portal_restores_reminders(self, store):
-        store.sync_portal_applications(ALICE, {"job-1", "job-2"})
-        store.sync_portal_applications(ALICE, {"job-1"})
-        assert store.status_for(ALICE, "job-1") == "applied"
-        assert store.status_for(ALICE, "job-2") is None
-
-    def test_portal_sync_never_erases_a_button_press(self, store):
-        store.set_status(ALICE, "job-9", "skipped", source="button")
-        store.sync_portal_applications(ALICE, {"job-1"})
-        assert store.status_for(ALICE, "job-9") == "skipped"
-
-    def test_portal_sync_with_nothing_applied_clears_portal_rows_only(self, store):
-        store.sync_portal_applications(ALICE, {"job-1"})
-        store.set_status(ALICE, "job-2", "skipped", source="button")
-        store.sync_portal_applications(ALICE, set())
-        assert store.status_for(ALICE, "job-1") is None
-        assert store.status_for(ALICE, "job-2") == "skipped"
-
-    def test_portal_sync_leaves_other_users_alone(self, store):
-        store.set_status(BOB, "job-1", "applied", source="button")
-        store.sync_portal_applications(ALICE, set())
-        assert store.status_for(BOB, "job-1") == "applied"
-
     def test_counts_split_applied_and_skipped(self, store):
-        store.set_status(ALICE, "job-1", "applied", source="portal")
-        store.set_status(BOB, "job-1", "skipped", source="button")
+        store.set_status(ALICE, "job-1", "applied")
+        store.set_status(BOB, "job-1", "skipped")
         assert store.applied_counts("job-1") == (1, 1)
 
 

@@ -33,12 +33,11 @@ CREATE TABLE IF NOT EXISTS sent_alerts (
     PRIMARY KEY (job_id, kind)
 );
 
--- status is 'applied' or 'skipped'; source is 'portal' or 'button'.
+-- status is 'applied' or 'skipped', set only by the buttons under a posting.
 CREATE TABLE IF NOT EXISTS user_job_status (
     discord_user_id INTEGER NOT NULL,
     job_id          TEXT NOT NULL,
     status          TEXT NOT NULL,
-    source          TEXT NOT NULL,
     updated_utc     TEXT NOT NULL,
     PRIMARY KEY (discord_user_id, job_id)
 );
@@ -162,55 +161,16 @@ class Store:
 
     # -- per-user application status ---------------------------------------
 
-    def set_status(self, discord_user_id: int, job_id: str, status: str, source: str) -> None:
+    def set_status(self, discord_user_id: int, job_id: str, status: str) -> None:
         self._db.execute(
             """
-            INSERT INTO user_job_status (discord_user_id, job_id, status, source, updated_utc)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO user_job_status (discord_user_id, job_id, status, updated_utc)
+            VALUES (?, ?, ?, ?)
             ON CONFLICT(discord_user_id, job_id) DO UPDATE SET
                 status      = excluded.status,
-                source      = excluded.source,
                 updated_utc = excluded.updated_utc
             """,
-            (discord_user_id, job_id, status, source, _utc_now_iso()),
-        )
-        self._db.commit()
-
-    def sync_portal_applications(self, discord_user_id: int, applied_job_ids: set[str]) -> None:
-        """Make portal-sourced rows match the portal exactly.
-
-        Withdrawing an application on the portal has to restore reminders,
-        otherwise a withdrawn application looks identical to a submitted one and
-        the posting goes quiet forever. Rows recorded from a button press are
-        left alone -- an explicit "not for me" is not the portal's to revoke.
-        """
-        if applied_job_ids:
-            placeholders = ",".join("?" for _ in applied_job_ids)
-            self._db.execute(
-                f"""
-                DELETE FROM user_job_status
-                WHERE discord_user_id = ? AND source = 'portal'
-                  AND job_id NOT IN ({placeholders})
-                """,
-                (discord_user_id, *applied_job_ids),
-            )
-        else:
-            self._db.execute(
-                "DELETE FROM user_job_status WHERE discord_user_id = ? AND source = 'portal'",
-                (discord_user_id,),
-            )
-
-        now = _utc_now_iso()
-        self._db.executemany(
-            """
-            INSERT INTO user_job_status (discord_user_id, job_id, status, source, updated_utc)
-            VALUES (?, ?, 'applied', 'portal', ?)
-            ON CONFLICT(discord_user_id, job_id) DO UPDATE SET
-                status      = 'applied',
-                source      = 'portal',
-                updated_utc = excluded.updated_utc
-            """,
-            [(discord_user_id, job_id, now) for job_id in applied_job_ids],
+            (discord_user_id, job_id, status, _utc_now_iso()),
         )
         self._db.commit()
 

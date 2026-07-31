@@ -47,7 +47,6 @@ async def seed() -> int:
 
             try:
                 jobs = await portal.fetch_jobs(config.target_batch)
-                applied = await portal.fetch_applied_job_ids(config.portal_email)
             except PortalAuthError as exc:
                 print(f"{exc}")
                 return 1
@@ -65,11 +64,8 @@ async def seed() -> int:
             store.mark_announced(job.id, message_id=None)
             seeded += 1
 
-        store.sync_portal_applications(config.owner_discord_id, applied)
-
         print(f"Found {len(jobs)} posting(s) open to batch {config.target_batch}.")
         print(f"Seeded {seeded} as already announced; {len(jobs) - seeded} were already known.")
-        print(f"You have applied to {len(applied)} of them according to the portal.")
         print("\nNew postings from now on will be announced normally.")
         return 0
     finally:
