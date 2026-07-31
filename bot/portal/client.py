@@ -16,7 +16,7 @@ from typing import Any
 import httpx
 
 from .auth import SupabaseSession
-from .models import Job, build_job, matches_batch
+from .models import Job, build_job, is_open, matches_batch
 
 log = logging.getLogger(__name__)
 
@@ -50,14 +50,21 @@ class PortalClient:
         return payload if isinstance(payload, list) else [payload]
 
     async def fetch_jobs(self, target_batch: str) -> list[Job]:
-        """Every visible posting open to `target_batch`."""
+        """Postings open to `target_batch` whose deadline has not passed.
+
+        The portal keeps closed postings in the table indefinitely, so without
+        the deadline filter every listing fills up with openings from months ago
+        and buries the handful that can still be applied to.
+        """
         rows = await self._get("jobs_posted", {"select": JOB_SELECT})
         jobs = [build_job(row) for row in rows]
         relevant = [job for job in jobs if matches_batch(job, target_batch)]
+        still_open = [job for job in relevant if is_open(job)]
         log.info(
-            "Fetched %d postings, %d relevant to batch %s",
+            "Fetched %d postings: %d for batch %s, %d still open",
             len(jobs),
             len(relevant),
             target_batch,
+            len(still_open),
         )
-        return relevant
+        return still_open

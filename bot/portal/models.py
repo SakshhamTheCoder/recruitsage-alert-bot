@@ -112,6 +112,17 @@ def build_job(row: dict[str, Any]) -> Job:
     )
 
 
+def is_open(job: Job, now: datetime | None = None) -> bool:
+    """Whether a posting can still be applied to.
+
+    Postings with no stated deadline count as open: the portal simply did not
+    say, and dropping them would hide a live opening.
+    """
+    if job.deadline is None:
+        return True
+    return job.deadline > (now or datetime.now(timezone.utc))
+
+
 def matches_batch(job: Job, target_batch: str) -> bool:
     """Whether a posting is open to the batch we care about.
 

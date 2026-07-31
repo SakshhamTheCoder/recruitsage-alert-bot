@@ -103,3 +103,26 @@ class TestUserTotals:
         store.set_status(ALICE, "a", "applied")
         store.set_status(ALICE, "b", "skipped")
         assert store.jobs_applied_by(ALICE) == {"a"}
+
+
+class TestExpiryFiltering:
+    def test_closed_postings_are_hidden_by_default(self, store):
+        seeded(store, "live", "Open Role", "Acme", hours_ahead=48)
+        seeded(store, "dead", "Closed Role", "Beta", hours_ahead=-48)
+        assert {r["id"] for r in store.search_jobs("")} == {"live"}
+
+    def test_closed_postings_are_available_on_request(self, store):
+        seeded(store, "live", "Open Role", "Acme", hours_ahead=48)
+        seeded(store, "dead", "Closed Role", "Beta", hours_ahead=-48)
+        assert len(store.search_jobs("", include_expired=True)) == 2
+
+    def test_postings_without_a_deadline_count_as_open(self, store):
+        job = make_job("undated")
+        object.__setattr__(job, "deadline", None)
+        store.record_job(job, announce_at=datetime.now(timezone.utc))
+        assert {r["id"] for r in store.search_jobs("")} == {"undated"}
+
+    def test_filter_applies_to_text_search_too(self, store):
+        seeded(store, "dead", "Analyst", "Goldman", hours_ahead=-1)
+        assert store.search_jobs("goldman") == []
+        assert len(store.search_jobs("goldman", include_expired=True)) == 1

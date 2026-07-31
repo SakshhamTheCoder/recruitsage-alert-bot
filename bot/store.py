@@ -130,18 +130,32 @@ class Store:
         ).fetchall()
         return {row["id"] for row in rows}
 
-    def search_jobs(self, text: str, limit: int = 10) -> list[sqlite3.Row]:
-        """Postings whose title or company contains `text`, soonest first."""
+    def search_jobs(
+        self, text: str, limit: int = 10, include_expired: bool = False
+    ) -> list[sqlite3.Row]:
+        """Postings matching `text` in title or company, soonest deadline first.
+
+        Closed postings are excluded by default. The portal never deletes them,
+        so including them means months of dead openings sort to the top.
+        """
         pattern = f"%{text.strip()}%"
+        expiry_clause = (
+            "" if include_expired else "AND (deadline_utc IS NULL OR deadline_utc > ?)"
+        )
+        params: list = [pattern, pattern]
+        if not include_expired:
+            params.append(_utc_now_iso())
+        params.append(limit)
+
         return self._db.execute(
-            """
+            f"""
             SELECT id, title, company, deadline_utc, announced_at_utc
             FROM jobs
-            WHERE title LIKE ? OR company LIKE ?
+            WHERE (title LIKE ? OR company LIKE ?) {expiry_clause}
             ORDER BY deadline_utc IS NULL, deadline_utc
             LIMIT ?
             """,
-            (pattern, pattern, limit),
+            params,
         ).fetchall()
 
     def reset_announcement(self, job_id: str, announce_at: datetime) -> None:
