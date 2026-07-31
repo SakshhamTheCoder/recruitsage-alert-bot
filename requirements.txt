@@ -1,0 +1,6 @@
+# 2.4 is the floor for DynamicItem (persistent per-job buttons).
+# Developed and tested against 2.7.1.
+discord.py>=2.4,<3
+httpx>=0.27,<1
+python-dotenv>=1.0,<2
+tzdata>=2024.1

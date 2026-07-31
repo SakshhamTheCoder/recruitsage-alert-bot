@@ -1,0 +1,14 @@
+services:
+  alerts:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      # Persists the alert history and the rotating refresh token. Losing this
+      # means re-linking the portal session and re-announcing every posting.
+      - ./data:/app/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

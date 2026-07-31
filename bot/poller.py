@@ -1,0 +1,237 @@
+"""The loop that turns portal state into Discord messages.
+
+Two cadences run independently:
+
+* `poll_portal` talks to RecruitSage every POLL_INTERVAL_MINUTES. It discovers
+  new postings and syncs which ones the owner has already applied to.
+* `dispatch_due` runs every minute against local state only. Separating them
+  means a portal outage delays discovery but never stops a reminder that was
+  already scheduled.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timezone
+
+import discord
+
+from .config import Config
+from .portal import Job, PortalAuthError, PortalClient, PortalError
+from .scheduling import due_nudges, plan_announcement
+from .store import Store
+from .ui import job_embed, job_view, nudge_text
+
+log = logging.getLogger(__name__)
+
+# Beyond this many people still to remind, ping the role instead of naming
+# everyone individually.
+MAX_INDIVIDUAL_MENTIONS = 40
+
+
+class AlertService:
+    def __init__(self, bot: discord.Client, config: Config, store: Store, portal: PortalClient):
+        self._bot = bot
+        self._config = config
+        self._store = store
+        self._portal = portal
+        # Latest fetch, kept in memory so reminders can render a full posting
+        # without denormalising every field into SQLite.
+        self._jobs: dict[str, Job] = {}
+        self._auth_failure_reported = False
+
+    def _now(self) -> datetime:
+        return datetime.now(self._config.timezone)
+
+    def jobs_open_for(self, discord_user_id: int) -> list[Job]:
+        """Live postings this user has neither applied to nor skipped.
+
+        Sorted by urgency; undated postings sort last rather than raising on a
+        None comparison.
+        """
+        now = datetime.now(timezone.utc)
+        undated = datetime.max.replace(tzinfo=timezone.utc)
+        pending = [
+            job
+            for job in self._jobs.values()
+            if self._store.status_for(discord_user_id, job.id) is None
+            and (job.deadline is None or job.deadline > now)
+        ]
+        return sorted(pending, key=lambda job: job.deadline or undated)
+
+    # -- portal side -------------------------------------------------------
+
+    async def poll_portal(self) -> None:
+        try:
+            jobs = await self._portal.fetch_jobs(self._config.target_batch)
+            applied_ids = await self._portal.fetch_applied_job_ids(self._config.portal_email)
+        except PortalAuthError as exc:
+            await self._report_auth_failure(str(exc))
+            return
+        except PortalError as exc:
+            log.error("Portal poll failed: %s", exc)
+            return
+
+        self._auth_failure_reported = False
+        self._jobs = {job.id: job for job in jobs}
+
+        known = self._store.known_job_ids()
+        now = self._now()
+        for job in jobs:
+            if job.id in known:
+                # Refreshes the title and deadline. The stored announce time is
+                # deliberately left untouched, so an edited posting is not
+                # re-announced.
+                self._store.record_job(job, announce_at=now)
+                continue
+            announce_at = plan_announcement(now, self._localise(job.deadline), self._config.active_window)
+            self._store.record_job(job, announce_at=announce_at)
+            log.info(
+                "New posting %s (%s) — announcing at %s",
+                job.title,
+                job.company,
+                announce_at.isoformat(),
+            )
+
+        # The portal is the source of truth for the owner's own applications,
+        # in both directions: applying silences a posting, withdrawing revives it.
+        self._store.sync_portal_applications(self._config.owner_discord_id, applied_ids)
+
+    def _localise(self, moment: datetime | None) -> datetime | None:
+        return moment.astimezone(self._config.timezone) if moment else None
+
+    async def _report_auth_failure(self, message: str) -> None:
+        """Tell the owner once, by DM, that the session needs re-linking."""
+        log.error("%s", message)
+        if self._auth_failure_reported:
+            return
+        self._auth_failure_reported = True
+        try:
+            owner = await self._bot.fetch_user(self._config.owner_discord_id)
+            await owner.send(f"RecruitSage alerts are paused.\n\n{message}")
+        except discord.HTTPException as exc:
+            log.warning("Could not DM the owner about the auth failure: %s", exc)
+
+    # -- discord side ------------------------------------------------------
+
+    async def dispatch_due(self) -> None:
+        channel = self._bot.get_channel(self._config.announce_channel_id)
+        if channel is None:
+            log.error("Announce channel %s not found.", self._config.announce_channel_id)
+            return
+        await self._announce_new(channel)
+        await self._send_due_nudges(channel)
+
+    async def _announce_new(self, channel: discord.abc.Messageable) -> None:
+        for job_id in self._store.jobs_awaiting_announcement(self._now()):
+            job = self._jobs.get(job_id)
+            if job is None:
+                continue  # vanished from the portal before we announced it
+            applied, skipped = self._store.applied_counts(job.id)
+            try:
+                message = await channel.send(
+                    content=self._role_mention(),
+                    embed=job_embed(job, applied, skipped),
+                    view=job_view(job),
+                )
+            except discord.HTTPException as exc:
+                log.error("Failed to announce %s: %s", job.title, exc)
+                continue
+            self._store.mark_announced(job.id, message.id)
+            log.info("Announced %s (%s)", job.title, job.company)
+
+    async def _send_due_nudges(self, channel: discord.abc.Messageable) -> None:
+        now = self._now()
+        for job_id in self._store.announced_job_ids():
+            job = self._jobs.get(job_id)
+            if job is None:
+                continue  # no longer on the portal
+            deadline = self._localise(job.deadline)
+            if deadline is None:
+                continue
+
+            anchor = self._localise(self._store.first_seen_for(job_id)) or now
+            for nudge in due_nudges(
+                deadline,
+                self._config.nudge_offsets_hours,
+                self._config.active_window,
+                anchor=anchor,
+                now=now,
+            ):
+                if self._store.already_sent(job_id, nudge.key):
+                    continue
+                await self._send_nudge(channel, job, nudge.key)
+
+    async def _send_nudge(self, channel: discord.abc.Messageable, job: Job, kind: str) -> None:
+        mentions = self._pending_mentions(job.id)
+        if not mentions:
+            # Everyone has applied or opted out. Record it so we do not
+            # reconsider this reminder on every tick.
+            self._store.mark_sent(job.id, kind)
+            log.info("Skipping %s for %s — nobody left to remind", kind, job.title)
+            return
+
+        reference = None
+        message_id = self._store.message_id_for(job.id)
+        if message_id and isinstance(channel, discord.abc.GuildChannel):
+            reference = discord.MessageReference(
+                message_id=message_id, channel_id=channel.id, fail_if_not_exists=False
+            )
+
+        try:
+            await channel.send(
+                nudge_text(job, mentions),
+                view=job_view(job),
+                reference=reference,
+                allowed_mentions=discord.AllowedMentions(users=True, roles=True),
+            )
+        except discord.HTTPException as exc:
+            log.error("Failed to send %s for %s: %s", kind, job.title, exc)
+            return
+
+        self._store.mark_sent(job.id, kind)
+        log.info("Sent %s for %s to %d recipient(s)", kind, job.title, len(mentions))
+
+    def _role_mention(self) -> str:
+        if self._config.batch_role_id:
+            return f"<@&{self._config.batch_role_id}>"
+        return ""
+
+    def _pending_mentions(self, job_id: str) -> list[str]:
+        """Who still needs reminding about this posting.
+
+        Falls back to a role-wide ping when member data is unavailable, which
+        happens if the Server Members intent has not been enabled.
+        """
+        guild = self._bot.get_guild(self._config.guild_id)
+        settled = self._store.users_settled_on(job_id)
+
+        if guild is None or self._config.batch_role_id is None:
+            return [] if self._config.owner_discord_id in settled else [
+                f"<@{self._config.owner_discord_id}>"
+            ]
+
+        role = guild.get_role(self._config.batch_role_id)
+        if role is None:
+            log.warning("Role %s not found in guild.", self._config.batch_role_id)
+            return []
+
+        if not role.members:
+            log.warning(
+                "No member list for role %s — enable the Server Members intent to skip "
+                "people who already applied. Pinging the whole role for now.",
+                role.name,
+            )
+            return [role.mention]
+
+        pending = [
+            member.mention
+            for member in role.members
+            if not member.bot and member.id not in settled
+        ]
+        # Each mention costs ~22 characters and Discord caps a message at 2000,
+        # so past a point naming people individually stops fitting. Falling back
+        # to the role keeps the reminder going out.
+        if len(pending) > MAX_INDIVIDUAL_MENTIONS:
+            return [role.mention]
+        return pending

@@ -1,0 +1,136 @@
+"""Configuration loaded from the environment, validated once at startup.
+
+Failing here with a specific message is much cheaper than failing later inside
+a poll loop with a KeyError.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from datetime import time
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from dotenv import load_dotenv
+
+from .scheduling import ActiveWindow
+
+DEFAULT_API_URL = "https://api.recruit.thapar.edu"
+DEFAULT_NUDGE_OFFSETS = "48,24,6,2"
+
+
+class ConfigError(RuntimeError):
+    """Raised when the environment is missing or malformed."""
+
+
+def _required(name: str) -> str:
+    value = os.environ.get(name, "").strip()
+    if not value:
+        raise ConfigError(
+            f"{name} is not set. Copy .env.example to .env and fill it in."
+        )
+    return value
+
+
+def _required_int(name: str) -> int:
+    raw = _required(name)
+    try:
+        return int(raw)
+    except ValueError as exc:
+        raise ConfigError(
+            f"{name} must be a numeric Discord ID, got {raw!r}. "
+            "Enable Developer Mode in Discord, then right-click and Copy ID."
+        ) from exc
+
+
+def _optional_int(name: str) -> int | None:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return None
+    try:
+        return int(raw)
+    except ValueError as exc:
+        raise ConfigError(f"{name} must be a numeric Discord ID, got {raw!r}.") from exc
+
+
+def _parse_clock(name: str, default: str) -> time:
+    raw = os.environ.get(name, default).strip()
+    try:
+        hour, minute = (int(part) for part in raw.split(":", 1))
+        return time(hour, minute)
+    except (ValueError, TypeError) as exc:
+        raise ConfigError(f"{name} must look like HH:MM, got {raw!r}.") from exc
+
+
+def _parse_offsets(raw: str) -> list[float]:
+    try:
+        offsets = [float(part) for part in raw.split(",") if part.strip()]
+    except ValueError as exc:
+        raise ConfigError(
+            f"NUDGE_OFFSETS_HOURS must be a comma-separated list of hours, got {raw!r}."
+        ) from exc
+    if not offsets:
+        raise ConfigError("NUDGE_OFFSETS_HOURS must list at least one offset.")
+    if any(offset <= 0 for offset in offsets):
+        raise ConfigError("NUDGE_OFFSETS_HOURS values must be greater than zero.")
+    return sorted(offsets, reverse=True)
+
+
+@dataclass(frozen=True)
+class Config:
+    discord_token: str
+    guild_id: int
+    announce_channel_id: int
+    batch_role_id: int | None
+    # The Discord account tied to PORTAL_EMAIL. Its application status is read
+    # from the portal directly; everyone else relies on the buttons.
+    owner_discord_id: int
+
+    portal_api_url: str
+    portal_anon_key: str
+    portal_refresh_token: str
+    portal_email: str
+
+    target_batch: str
+    timezone: ZoneInfo
+    active_window: ActiveWindow
+    nudge_offsets_hours: list[float] = field(default_factory=list)
+    poll_interval_minutes: int = 15
+    database_path: str = "data/alerts.sqlite3"
+
+    @classmethod
+    def from_env(cls) -> "Config":
+        load_dotenv()
+
+        timezone_name = os.environ.get("TIMEZONE", "Asia/Kolkata").strip()
+        try:
+            timezone = ZoneInfo(timezone_name)
+        except ZoneInfoNotFoundError as exc:
+            raise ConfigError(f"Unknown TIMEZONE {timezone_name!r}.") from exc
+
+        poll_interval = int(os.environ.get("POLL_INTERVAL_MINUTES", "15"))
+        if poll_interval < 1:
+            raise ConfigError("POLL_INTERVAL_MINUTES must be at least 1.")
+
+        return cls(
+            discord_token=_required("DISCORD_TOKEN"),
+            guild_id=_required_int("DISCORD_GUILD_ID"),
+            announce_channel_id=_required_int("ANNOUNCE_CHANNEL_ID"),
+            batch_role_id=_optional_int("BATCH_ROLE_ID"),
+            owner_discord_id=_required_int("OWNER_DISCORD_ID"),
+            portal_api_url=os.environ.get("PORTAL_API_URL", DEFAULT_API_URL).rstrip("/"),
+            portal_anon_key=_required("PORTAL_ANON_KEY"),
+            portal_refresh_token=_required("PORTAL_REFRESH_TOKEN"),
+            portal_email=_required("PORTAL_EMAIL").lower(),
+            target_batch=os.environ.get("TARGET_BATCH", "2027").strip(),
+            timezone=timezone,
+            active_window=ActiveWindow(
+                start=_parse_clock("ACTIVE_HOURS_START", "07:00"),
+                end=_parse_clock("ACTIVE_HOURS_END", "01:00"),
+            ),
+            nudge_offsets_hours=_parse_offsets(
+                os.environ.get("NUDGE_OFFSETS_HOURS", DEFAULT_NUDGE_OFFSETS)
+            ),
+            poll_interval_minutes=poll_interval,
+            database_path=os.environ.get("DATABASE_PATH", "data/alerts.sqlite3"),
+        )
