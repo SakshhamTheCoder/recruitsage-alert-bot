@@ -102,12 +102,14 @@ class TestRicherFields:
     def test_no_thumbnail_when_there_is_no_logo(self):
         assert job_embed(make_job(logo_url=None)).thumbnail.url is None
 
-    def test_cgpa_and_backlog_rules_share_one_line(self):
+    def test_the_cgpa_cutoff_is_shown(self):
         embed = job_embed(make_job(cgpa_cutoff="6.5", allows_backlogs=False))
         field = next(f for f in embed.fields if f.name == "Eligibility")
-        assert field.value == "CGPA 6.5+ · no backlogs"
+        # Almost every posting disallows backlogs, so saying so each time is
+        # noise that crowds out the cutoff.
+        assert field.value == "CGPA 6.5+"
 
-    def test_backlogs_allowed_is_stated_too(self):
+    def test_backlogs_allowed_is_stated_because_it_is_the_exception(self):
         embed = job_embed(make_job(cgpa_cutoff="7", allows_backlogs=True))
         field = next(f for f in embed.fields if f.name == "Eligibility")
         assert "backlogs allowed" in field.value
@@ -136,6 +138,16 @@ class TestLinkButton:
         links = [i for i in job_view(make_job()).children if getattr(i, "url", None)]
         assert len(links) == 1
         assert links[0].url.endswith("0f9c1e2a-4b7d-4a1e-9c33-77aa10bb22cc")
+
+    def test_a_jd_link_appears_when_the_posting_has_one(self):
+        view = job_view(make_job(jd_url="https://cdn/jd.pdf"))
+        labels = {i.label for i in view.children if getattr(i, "url", None)}
+        assert labels == {"Open posting", "Job description"}
+
+    def test_no_jd_button_without_a_usable_url(self):
+        view = job_view(make_job(jd_url=None))
+        labels = {i.label for i in view.children if getattr(i, "url", None)}
+        assert labels == {"Open posting"}
 
 
 class TestFooter:

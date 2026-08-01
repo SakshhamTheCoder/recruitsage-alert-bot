@@ -56,7 +56,7 @@ class TestBuildJob:
         assert job.title == "Software Engineer"
         assert job.eligible_batches == ["2027"]
         assert job.deadline == datetime(2026, 8, 12, 17, tzinfo=timezone.utc)
-        assert job.salary_note == "18 LPA"
+        assert job.salary_note == "**CTC** 18 LPA"
         assert job.batch_unverified is False
 
     @pytest.mark.parametrize(
@@ -140,27 +140,27 @@ class TestPayFormatting:
 
     def test_rupee_amounts_become_lakhs(self):
         job = build_job(job_row(job_salaries=[{"ctc": 1800000}]))
-        assert job.salary_note == "18 LPA"
+        assert job.salary_note == "**CTC** 18 LPA"
 
     def test_values_already_in_lakhs_are_left_alone(self):
         job = build_job(job_row(job_salaries=[{"ctc": 18}]))
-        assert job.salary_note == "18 LPA"
+        assert job.salary_note == "**CTC** 18 LPA"
 
     def test_a_range_is_shown_as_a_range(self):
         job = build_job(job_row(job_salaries=[{"min_ctc": 1200000, "max_ctc": 1800000}]))
-        assert job.salary_note == "12 LPA – 18 LPA"
+        assert job.salary_note == "**CTC** 12 LPA – 18 LPA"
 
     def test_identical_bounds_collapse_to_one_figure(self):
         job = build_job(job_row(job_salaries=[{"min_ctc": 1800000, "max_ctc": 1800000}]))
-        assert job.salary_note == "18 LPA"
+        assert job.salary_note == "**CTC** 18 LPA"
 
     def test_stipends_are_shown_per_month(self):
         job = build_job(job_row(job_salaries=[{"stipend": 50000}]))
-        assert job.salary_note == "₹50,000/month stipend"
+        assert job.salary_note == "**Stipend** ₹50,000/month"
 
     def test_free_text_passes_through(self):
         job = build_job(job_row(job_salaries=[{"ctc": "As per industry standards"}]))
-        assert job.salary_note == "As per industry standards"
+        assert job.salary_note == "**CTC** As per industry standards"
 
     def test_no_salary_rows_yields_nothing(self):
         assert build_job(job_row(job_salaries=[])).salary_note is None
@@ -171,11 +171,11 @@ class TestPayFormatting:
 
 class TestEligibilityDetails:
     def test_cgpa_cutoff_is_read(self):
-        job = build_job(job_row(job_eligibilities=[{"eligible_batches": ["2027"], "cgpa": 6.5}]))
+        job = build_job(job_row(job_eligibilities=[{"eligible_batches": ["2027"], "min_gpa": 6.5}]))
         assert job.cgpa_cutoff == "6.5"
 
     def test_whole_cgpa_loses_the_trailing_zero(self):
-        job = build_job(job_row(job_eligibilities=[{"eligible_batches": ["2027"], "cgpa": 7.0}]))
+        job = build_job(job_row(job_eligibilities=[{"eligible_batches": ["2027"], "min_gpa": 7.0}]))
         assert job.cgpa_cutoff == "7"
 
     def test_a_permanent_backlog_ban_wins(self):
@@ -205,3 +205,46 @@ class TestLogoUrl:
     def test_anything_discord_cannot_load_is_dropped(self, bad):
         job = build_job(job_row(companies={"name": "Acme", "logo_url": bad}))
         assert job.logo_url is None
+
+
+class TestExtraSalaryFields:
+    def test_gross_and_stipend_appear_alongside_ctc(self):
+        job = build_job(
+            job_row(job_salaries=[{"ctc": 1800000, "gross": 2000000, "stipend": 50000}])
+        )
+        assert job.salary_note == (
+            "**CTC** 18 LPA\n**Gross** 20 LPA\n**Stipend** ₹50,000/month"
+        )
+
+    def test_salary_type_is_appended_as_context(self):
+        job = build_job(job_row(job_salaries=[{"ctc": 1800000, "salary_type": "Fixed"}]))
+        assert job.salary_note.endswith("Fixed")
+
+    def test_a_foreign_currency_is_not_converted_to_lakhs(self):
+        job = build_job(job_row(job_salaries=[{"ctc": 90000, "currency": "USD"}]))
+        assert "LPA" not in job.salary_note
+        assert "USD" in job.salary_note
+
+
+class TestJdFiles:
+    def test_a_full_url_becomes_the_jd_link(self):
+        job = build_job(job_row(job_jd_files=[{"file_path": "https://cdn/jd.pdf", "ordinal": 1}]))
+        assert job.jd_url == "https://cdn/jd.pdf"
+
+    def test_the_lowest_ordinal_wins(self):
+        job = build_job(
+            job_row(
+                job_jd_files=[
+                    {"file_path": "https://cdn/second.pdf", "ordinal": 2},
+                    {"file_path": "https://cdn/first.pdf", "ordinal": 1},
+                ]
+            )
+        )
+        assert job.jd_url == "https://cdn/first.pdf"
+
+    def test_a_storage_relative_path_is_not_guessed_into_a_link(self):
+        job = build_job(job_row(job_jd_files=[{"file_path": "jd/abc.pdf", "ordinal": 1}]))
+        assert job.jd_url is None
+
+    def test_no_jd_files_is_fine(self):
+        assert build_job(job_row()).jd_url is None

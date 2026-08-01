@@ -22,7 +22,8 @@ log = logging.getLogger(__name__)
 
 # The same nested select the portal's job list uses.
 JOB_SELECT = (
-    "*,companies(*),job_salaries(*),job_eligibilities(*),job_availabilities(*)"
+    "*,companies(*),job_salaries(*),job_eligibilities(*),job_availabilities(*),"
+    "job_jd_files(file_path,ordinal,mime_type)"
 )
 
 

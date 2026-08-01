@@ -98,6 +98,12 @@ def job_view(job: Job) -> discord.ui.View:
     view.add_item(
         discord.ui.Button(label="Open posting", style=discord.ButtonStyle.link, url=job.url)
     )
+    if job.jd_url:
+        view.add_item(
+            discord.ui.Button(
+                label="Job description", style=discord.ButtonStyle.link, url=job.jd_url
+            )
+        )
     return view
 
 

@@ -45,12 +45,16 @@ def _urgency(deadline: datetime | None) -> discord.Colour:
 
 
 def _eligibility_line(job: Job) -> str | None:
+    """CGPA cutoff, plus backlogs only when they are allowed.
+
+    Nearly every posting disallows backlogs, so stating it each time is noise
+    that crowds out the cutoff. Permitting them is the exception, and that is
+    worth saying.
+    """
     parts = []
     if job.cgpa_cutoff:
         parts.append(f"CGPA {job.cgpa_cutoff}+")
-    if job.allows_backlogs is False:
-        parts.append("no backlogs")
-    elif job.allows_backlogs is True:
+    if job.allows_backlogs is True:
         parts.append("backlogs allowed")
     return " · ".join(parts) if parts else None
 
@@ -87,9 +91,12 @@ def job_embed(job: Job, applied: int = 0, skipped: int = 0) -> discord.Embed:
             inline=False,
         )
 
+    # Pay can run to several lines now, so it gets its own row rather than
+    # being squeezed into a third of the width.
     if job.salary_note:
-        embed.add_field(name="Package", value=job.salary_note, inline=True)
-    if (eligibility := _eligibility_line(job)) :
+        embed.add_field(name="Package", value=job.salary_note, inline=False)
+
+    if eligibility := _eligibility_line(job):
         embed.add_field(name="Eligibility", value=eligibility, inline=True)
     if job.job_type:
         embed.add_field(name="Type", value=_shorten(job.job_type, 60), inline=True)

@@ -27,6 +27,7 @@ class Job:
     cgpa_cutoff: str | None = None
     allows_backlogs: bool | None = None
     selection_process: str | None = None
+    jd_url: str | None = None
     # True when the posting carries no eligibility rows at all. We surface those
     # rather than dropping them, because a silent miss is the failure that
     # actually costs a placement.
@@ -99,43 +100,84 @@ def _rupees(value: Any) -> str | None:
     return None
 
 
-def _salary_note(salaries: list[dict[str, Any]]) -> str | None:
-    """Human summary of the pay rows, which vary in shape by posting."""
-    for row in salaries:
-        low = _rupees(row.get("min_ctc"))
-        high = _rupees(row.get("max_ctc"))
-        if low and high and low != high:
-            return f"{low} – {high}"
-        flat = low or high or _rupees(row.get("ctc"))
-        if flat:
-            return flat
+def _stipend(value: Any) -> str | None:
+    if value in (None, "", 0):
+        return None
+    try:
+        return f"₹{float(value):,.0f}/month"
+    except (TypeError, ValueError):
+        return str(value).strip() or None
 
-        stipend = row.get("stipend")
-        if stipend:
-            try:
-                monthly = float(stipend)
-                return f"₹{monthly:,.0f}/month stipend"
-            except (TypeError, ValueError):
-                return f"{stipend} stipend"
+
+def _salary_note(salaries: list[dict[str, Any]]) -> str | None:
+    """Every pay figure the posting states, one per line.
+
+    Postings carry different combinations -- a range, a flat CTC, a gross
+    figure, a stipend -- so each is shown when present rather than picking one
+    and hiding the rest.
+    """
+    for row in salaries:
+        # A non-rupee currency makes the lakh conversion wrong, so fall back to
+        # printing the figure with its currency attached.
+        currency = str(row.get("currency") or "").strip().upper()
+        as_money = (
+            _rupees
+            if currency in ("", "INR", "₹", "RS", "RUPEE", "RUPEES")
+            else lambda v: (f"{v:,} {currency}" if isinstance(v, (int, float)) else None)
+        )
+
+        lines: list[str] = []
+        low, high = as_money(row.get("min_ctc")), as_money(row.get("max_ctc"))
+        if low and high and low != high:
+            lines.append(f"**CTC** {low} – {high}")
+        elif (flat := as_money(row.get("ctc")) or low or high):
+            lines.append(f"**CTC** {flat}")
+
+        if gross := as_money(row.get("gross")):
+            lines.append(f"**Gross** {gross}")
+        if stipend := _stipend(row.get("stipend")):
+            lines.append(f"**Stipend** {stipend}")
+        if salary_type := str(row.get("salary_type") or "").strip():
+            lines.append(salary_type)
+
+        if lines:
+            return "\n".join(lines)
     return None
 
 
 def _eligibility_details(eligibilities: list[dict[str, Any]]) -> tuple[str | None, bool | None]:
-    """The CGPA cutoff and whether backlogs are permitted, if stated."""
+    """The GPA cutoff, and whether backlogs are permitted.
+
+    The cutoff lives in `min_gpa`; there is no cgpa column on this table.
+    """
     cutoff: str | None = None
     backlogs: bool | None = None
     for row in eligibilities:
-        if cutoff is None and row.get("cgpa"):
+        if cutoff is None and row.get("min_gpa"):
             try:
-                cutoff = f"{float(row['cgpa']):g}"
+                cutoff = f"{float(row['min_gpa']):g}"
             except (TypeError, ValueError):
-                cutoff = str(row["cgpa"]).strip() or None
+                cutoff = str(row["min_gpa"]).strip() or None
         if backlogs is None:
             if row.get("disallow_backlog_ever"):
                 backlogs = False
             elif row.get("allow_backlogs") is not None:
                 backlogs = bool(row["allow_backlogs"])
     return cutoff, backlogs
+
+
+def _jd_url(jd_files: list[dict[str, Any]]) -> str | None:
+    """A direct link to the job description, if one can be built.
+
+    `file_path` is sometimes a full URL and sometimes a storage-relative path.
+    Only the former can be linked to with any confidence, so a relative path is
+    left alone rather than guessed into a broken link.
+    """
+    ordered = sorted(jd_files, key=lambda row: (row.get("ordinal") or 0))
+    for row in ordered:
+        if url := _https_url(row.get("file_path")):
+            return url
+    return None
 
 
 def _https_url(value: Any) -> str | None:
@@ -150,6 +192,7 @@ def build_job(row: dict[str, Any]) -> Job:
     eligibilities = row.get("job_eligibilities") or []
     availabilities = row.get("job_availabilities") or []
     salaries = row.get("job_salaries") or []
+    jd_files = row.get("job_jd_files") or []
     company_row = row.get("companies") or {}
     company = company_row.get("name") or "Unknown company"
     cgpa_cutoff, allows_backlogs = _eligibility_details(eligibilities)
@@ -177,6 +220,7 @@ def build_job(row: dict[str, Any]) -> Job:
         cgpa_cutoff=cgpa_cutoff,
         allows_backlogs=allows_backlogs,
         selection_process=(row.get("selection_process") or None),
+        jd_url=_jd_url(jd_files),
     )
 
 

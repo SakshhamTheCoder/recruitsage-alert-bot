@@ -102,8 +102,11 @@ def main() -> int:
         _, row = selected[0]
         now = datetime.now(config.timezone)
         store.reset_announcement(row["id"], announce_at=now)
+        cleared = store.clear_all_statuses(row["id"])
 
         print(f"Re-queued: {row['company']} — {row['title']}")
+        if cleared:
+            print(f"Cleared {cleared} applied/skipped mark(s) so the tally starts fresh.")
         if config.active_window.contains(now):
             print("It will be announced within a minute, with buttons attached.")
         else:

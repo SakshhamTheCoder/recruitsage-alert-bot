@@ -175,6 +175,18 @@ class Store:
         self._db.execute("DELETE FROM sent_alerts WHERE job_id = ?", (job_id,))
         self._db.commit()
 
+    def clear_all_statuses(self, job_id: str) -> int:
+        """Forget everyone's applied/skipped mark for one posting.
+
+        Used when replaying a posting for testing, so the tally starts from
+        nothing as it would on a genuinely new one.
+        """
+        cursor = self._db.execute(
+            "DELETE FROM user_job_status WHERE job_id = ?", (job_id,)
+        )
+        self._db.commit()
+        return cursor.rowcount
+
     def user_totals(self, discord_user_id: int) -> tuple[int, int]:
         """(applied, skipped) across every posting, for this user."""
         rows = self._db.execute(
