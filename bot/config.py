@@ -23,6 +23,19 @@ class ConfigError(RuntimeError):
     """Raised when the environment is missing or malformed."""
 
 
+def _secret(name: str) -> str:
+    """Read a credential, tolerating quotes around it.
+
+    python-dotenv strips surrounding quotes but Docker's env_file does not, so
+    a password quoted to protect a '#' would arrive with the quotes attached
+    under Docker and be rejected for no visible reason.
+    """
+    value = os.environ.get(name, "").strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+        value = value[1:-1]
+    return value
+
+
 def _required(name: str) -> str:
     value = os.environ.get(name, "").strip()
     if not value:
@@ -150,10 +163,10 @@ class Config:
             batch_role_id=_optional_int("BATCH_ROLE_ID"),
             owner_discord_id=_required_int("OWNER_DISCORD_ID"),
             portal_api_url=os.environ.get("PORTAL_API_URL", DEFAULT_API_URL).rstrip("/"),
-            portal_anon_key=_required("PORTAL_ANON_KEY"),
-            portal_refresh_token=os.environ.get("PORTAL_REFRESH_TOKEN", "").strip(),
+            portal_anon_key=_secret("PORTAL_ANON_KEY") or _required("PORTAL_ANON_KEY"),
+            portal_refresh_token=_secret("PORTAL_REFRESH_TOKEN"),
             portal_email=os.environ.get("PORTAL_EMAIL", "").strip().lower(),
-            portal_password=os.environ.get("PORTAL_PASSWORD", "").strip(),
+            portal_password=_secret("PORTAL_PASSWORD"),
             target_batch=os.environ.get("TARGET_BATCH", "2027").strip(),
             timezone=timezone,
             active_window=ActiveWindow(

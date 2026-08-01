@@ -136,3 +136,34 @@ class TestDisplay:
         assert settings.display("active_hours") == "07:00-01:00"
         assert settings.display("poll_interval") == "15 min"
         assert settings.display("target_batch") == "2027"
+
+
+class TestSecretReading:
+    """Credentials must survive quoting, since a password containing '#'
+    invites it and not every env loader strips the quotes."""
+
+    @pytest.mark.parametrize(
+        "raw,expected",
+        [
+            ('abc#123', 'abc#123'),
+            ('"abc#123"', 'abc#123'),
+            ("'abc#123'", 'abc#123'),
+            ('  abc#123  ', 'abc#123'),
+            ('"pa ss#1"', 'pa ss#1'),
+            ('', ''),
+            ('"', '"'),
+            ('""', ''),
+            ('"mismatched\'', '"mismatched\''),
+        ],
+    )
+    def test_quotes_are_stripped_but_content_is_not(self, monkeypatch, raw, expected):
+        from bot.config import _secret
+
+        monkeypatch.setenv("SOME_SECRET", raw)
+        assert _secret("SOME_SECRET") == expected
+
+    def test_an_unset_secret_is_empty(self, monkeypatch):
+        from bot.config import _secret
+
+        monkeypatch.delenv("SOME_SECRET", raising=False)
+        assert _secret("SOME_SECRET") == ""
