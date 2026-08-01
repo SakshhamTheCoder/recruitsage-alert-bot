@@ -111,7 +111,12 @@ class AlertService:
         # window opens regardless, so discovering it at 07:00 is the same
         # outcome with none of the overnight traffic.
         now = self._now()
-        if not self._settings.active_window.contains(now):
+        # Always poll once per process, even in quiet hours. Reminders are sent
+        # from the in-memory posting list, so a restart at 03:00 that skipped
+        # its first poll would have nothing to remind anyone about until 07:00 --
+        # losing exactly the last-chance nudges before an early deadline.
+        first_poll = self._last_poll is None
+        if not first_poll and not self._settings.active_window.contains(now):
             if not self._quiet_hours_logged:
                 self._quiet_hours_logged = True
                 resumes = self._settings.active_window.next_active(now)

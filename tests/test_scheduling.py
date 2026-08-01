@@ -176,3 +176,37 @@ def test_full_lifecycle_never_alerts_during_quiet_hours_or_too_late():
             assert now < nudge.fire_at < deadline
             if not WINDOW.contains(nudge.fire_at):
                 pytest.fail(f"nudge at {nudge.fire_at} is inside quiet hours")
+
+
+class TestDenseOffsetLadder:
+    """A user who wants maximum reminders needs offsets that actually survive
+    the 90-minute merge and the quiet-hours clamp, rather than silently
+    collapsing into each other."""
+
+    LADDER = [72, 48, 24, 12, 6, 3, 1]
+
+    def test_daytime_deadline_keeps_every_offset(self):
+        nudges = plan_nudges(ist(20, 17), self.LADDER, WINDOW, now=ist(10, 9))
+        assert len(nudges) == len(self.LADDER)
+
+    def test_morning_deadline_merges_only_the_overnight_pair(self):
+        # T-6h (03:00) and T-3h (06:00) both clamp back to 00:59 and merge.
+        nudges = plan_nudges(ist(20, 9), self.LADDER, WINDOW, now=ist(10, 9))
+        assert len(nudges) == len(self.LADDER) - 1
+
+    def test_every_reminder_lands_in_active_hours_and_before_the_deadline(self):
+        for hour in range(0, 24):
+            deadline = ist(20, hour) if hour else ist(20, 0)
+            for nudge in plan_nudges(deadline, self.LADDER, WINDOW, now=ist(10, 9)):
+                assert WINDOW.contains(nudge.fire_at)
+                assert nudge.fire_at < deadline
+
+    def test_reminders_stay_at_least_the_merge_gap_apart(self):
+        from bot.scheduling import MIN_GAP_BETWEEN_NUDGES
+
+        for hour in range(0, 24):
+            nudges = plan_nudges(ist(20, hour), self.LADDER, WINDOW, now=ist(10, 9))
+            gaps = [
+                nudges[i + 1].fire_at - nudges[i].fire_at for i in range(len(nudges) - 1)
+            ]
+            assert all(gap >= MIN_GAP_BETWEEN_NUDGES for gap in gaps)
