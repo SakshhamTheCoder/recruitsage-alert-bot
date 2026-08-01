@@ -103,7 +103,12 @@ class Config:
 
     portal_api_url: str
     portal_anon_key: str
+    # Either a refresh token, or an email/password pair the bot can sign in
+    # with. The password route is preferred: it lets a dead session rebuild
+    # itself instead of waiting for a human to paste a new token.
     portal_refresh_token: str
+    portal_email: str
+    portal_password: str
 
     target_batch: str
     timezone: ZoneInfo
@@ -126,6 +131,18 @@ class Config:
         if poll_interval < 1:
             raise ConfigError("POLL_INTERVAL_MINUTES must be at least 1.")
 
+        refresh_token = os.environ.get("PORTAL_REFRESH_TOKEN", "").strip()
+        has_password = bool(
+            os.environ.get("PORTAL_EMAIL", "").strip()
+            and os.environ.get("PORTAL_PASSWORD", "").strip()
+        )
+        if not refresh_token and not has_password:
+            raise ConfigError(
+                "No portal credentials. Set PORTAL_EMAIL and PORTAL_PASSWORD in .env "
+                "(preferred — the bot can then recover on its own), or run "
+                "`python -m scripts.link_session` to capture a refresh token."
+            )
+
         return cls(
             discord_token=_required("DISCORD_TOKEN"),
             guild_id=_required_int("DISCORD_GUILD_ID"),
@@ -134,7 +151,9 @@ class Config:
             owner_discord_id=_required_int("OWNER_DISCORD_ID"),
             portal_api_url=os.environ.get("PORTAL_API_URL", DEFAULT_API_URL).rstrip("/"),
             portal_anon_key=_required("PORTAL_ANON_KEY"),
-            portal_refresh_token=_required("PORTAL_REFRESH_TOKEN"),
+            portal_refresh_token=os.environ.get("PORTAL_REFRESH_TOKEN", "").strip(),
+            portal_email=os.environ.get("PORTAL_EMAIL", "").strip().lower(),
+            portal_password=os.environ.get("PORTAL_PASSWORD", "").strip(),
             target_batch=os.environ.get("TARGET_BATCH", "2027").strip(),
             timezone=timezone,
             active_window=ActiveWindow(

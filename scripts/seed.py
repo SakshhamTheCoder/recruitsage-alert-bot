@@ -45,8 +45,10 @@ async def seed() -> int:
             session = SupabaseSession(
                 api_url=config.portal_api_url,
                 anon_key=config.portal_anon_key,
-                refresh_token=store.get_meta(REFRESH_TOKEN_KEY) or config.portal_refresh_token,
                 client=client,
+                refresh_token=store.get_meta(REFRESH_TOKEN_KEY) or config.portal_refresh_token or None,
+                email=config.portal_email or None,
+                password=config.portal_password or None,
                 on_token_rotated=lambda token: store.set_meta(REFRESH_TOKEN_KEY, token),
             )
             portal = PortalClient(config.portal_api_url, session, client)

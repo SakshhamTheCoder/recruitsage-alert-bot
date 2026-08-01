@@ -100,17 +100,16 @@ class AlertService:
     # -- portal side -------------------------------------------------------
 
     async def poll_portal(self) -> None:
+        # Credentials that were rejected stay rejected, so retrying every
+        # quarter hour only throws failed auth attempts at the portal until
+        # someone notices.
+        if self._session_dead:
+            return
+
         # Don't read the portal at hours you could not act on anyway. Nothing is
         # lost: a posting found at 03:00 has its announcement held until the
         # window opens regardless, so discovering it at 07:00 is the same
         # outcome with none of the overnight traffic.
-        # A rejected refresh token never recovers on its own, so retrying every
-        # quarter hour just throws failed auth attempts at the portal until
-        # someone notices. Stop until the token is replaced and the bot
-        # restarted.
-        if self._session_dead:
-            return
-
         now = self._now()
         if not self._settings.active_window.contains(now):
             if not self._quiet_hours_logged:
@@ -160,6 +159,7 @@ class AlertService:
             return
         self._auth_failure_reported = True
         self._session_dead = True
+        log.error("Polling paused until credentials are fixed and the bot restarted.")
 
         notice = (
             f"<@{self._config.owner_discord_id}> **RecruitSage alerts are paused.**\n\n"

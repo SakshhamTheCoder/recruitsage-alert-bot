@@ -28,6 +28,8 @@ def settings(tmp_path):
         portal_api_url="https://api.recruit.thapar.edu",
         portal_anon_key="anon",
         portal_refresh_token="refresh",
+        portal_email="s@thapar.edu",
+        portal_password="secret",
         target_batch="2027",
         timezone=ZoneInfo("Asia/Kolkata"),
         active_window=ActiveWindow(start=time(7, 0), end=time(1, 0)),
@@ -73,7 +75,8 @@ class TestOverrides:
         config = Config(
             discord_token="t", guild_id=1, announce_channel_id=2, batch_role_id=None,
             owner_discord_id=4, portal_api_url="u", portal_anon_key="a",
-            portal_refresh_token="r", target_batch="2027",
+            portal_refresh_token="r", portal_email="e", portal_password="p",
+            target_batch="2027",
             timezone=ZoneInfo("UTC"),
             active_window=ActiveWindow(start=time(7, 0), end=time(1, 0)),
             nudge_offsets_hours=[48], poll_interval_minutes=15,

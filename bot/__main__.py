@@ -47,8 +47,10 @@ class AlertBot(commands.Bot):
         session = SupabaseSession(
             api_url=self.config.portal_api_url,
             anon_key=self.config.portal_anon_key,
-            refresh_token=stored_token or self.config.portal_refresh_token,
             client=self._http_client,
+            refresh_token=stored_token or self.config.portal_refresh_token or None,
+            email=self.config.portal_email or None,
+            password=self.config.portal_password or None,
             on_token_rotated=lambda token: self.store.set_meta(REFRESH_TOKEN_KEY, token),
         )
         portal = PortalClient(self.config.portal_api_url, session, self._http_client)

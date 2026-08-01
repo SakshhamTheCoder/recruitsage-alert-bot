@@ -78,17 +78,27 @@ Turn on Developer Mode in Discord (Settings → Advanced), then right-click to
 copy IDs for `DISCORD_GUILD_ID`, `ANNOUNCE_CHANNEL_ID`, `BATCH_ROLE_ID` (the
 role to ping, e.g. `@2027`) and `OWNER_DISCORD_ID` (yourself).
 
-**4. Link your portal session**
+**4. Give it portal credentials**
+
+If your RecruitSage account has email/password sign-in, just set `PORTAL_EMAIL`
+and `PORTAL_PASSWORD` in `.env`. The bot then creates its own session and signs
+itself back in whenever one expires — nothing to maintain.
+
+Failing that, capture a token from a browser session:
 
 ```bash
 python -m scripts.link_session
 ```
 
-It walks you through copying the Supabase session out of your browser's local
-storage, verifies it against the portal, and writes the refresh token to `.env`.
-You do this once. Supabase rotates the token on every use and the bot persists
-each new one, so the session keeps itself alive; if it ever does expire, the bot
-DMs you and you rerun this command.
+Sign in via an **incognito window** first, and close it afterwards without
+logging out. A normal tab keeps refreshing the same session in the background,
+and since refresh tokens rotate on use, the browser and the bot invalidate each
+other within hours. With a password configured this does not matter, because
+the bot can always start a session of its own.
+
+Note that logging out on *any* device may revoke every session for your
+account, including the bot's — the portal calls `signOut()` without a scope in
+at least one place, which defaults to global.
 
 **5. Seed, so launch day is not a wall of messages**
 
