@@ -286,16 +286,35 @@ class AlertService:
                 continue
 
             anchor = self._localise(self._store.first_seen_for(job_id)) or now
-            for nudge in due_nudges(
-                deadline,
-                self._settings.nudge_offsets_hours,
-                self._settings.active_window,
-                anchor=anchor,
-                now=now,
-            ):
-                if self._store.already_sent(job_id, nudge.key):
-                    continue
-                await self._send_nudge(channel, job, nudge.key)
+            pending = [
+                nudge
+                for nudge in due_nudges(
+                    deadline,
+                    self._settings.nudge_offsets_hours,
+                    self._settings.active_window,
+                    anchor=anchor,
+                    now=now,
+                )
+                if not self._store.already_sent(job_id, nudge.key)
+            ]
+            if not pending:
+                continue
+
+            # Offsets normally come due one at a time, minutes apart. A deadline
+            # that moves earlier makes every slot it skipped past due at once,
+            # and two identical "last chance" pings a second apart help nobody.
+            # Send the most urgent; the ones it overtook have been answered by it.
+            most_urgent = min(pending, key=lambda nudge: nudge.offset_hours)
+            for overtaken in pending:
+                if overtaken is not most_urgent:
+                    self._store.mark_sent(job_id, overtaken.key)
+                    log.info(
+                        "Dropping %s for %s — overtaken by %s",
+                        overtaken.key,
+                        job.title,
+                        most_urgent.key,
+                    )
+            await self._send_nudge(channel, job, most_urgent.key)
 
     async def _send_nudge(self, channel: discord.abc.Messageable, job: Job, kind: str) -> None:
         mentions = self._pending_mentions(job.id)
