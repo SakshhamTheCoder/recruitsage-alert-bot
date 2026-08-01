@@ -24,6 +24,7 @@ def settings(tmp_path):
         guild_id=1,
         announce_channel_id=2,
         batch_role_id=3,
+        ping_everyone=False,
         owner_discord_id=4,
         portal_api_url="https://api.recruit.thapar.edu",
         portal_anon_key="anon",
@@ -73,7 +74,7 @@ class TestOverrides:
         path = str(tmp_path / "persist.sqlite3")
         store = Store(path)
         config = Config(
-            discord_token="t", guild_id=1, announce_channel_id=2, batch_role_id=None,
+            discord_token="t", guild_id=1, announce_channel_id=2, batch_role_id=None, ping_everyone=True,
             owner_discord_id=4, portal_api_url="u", portal_anon_key="a",
             portal_refresh_token="r", portal_email="e", portal_password="p",
             target_batch="2027",
@@ -167,3 +168,33 @@ class TestSecretReading:
 
         monkeypatch.delenv("SOME_SECRET", raising=False)
         assert _secret("SOME_SECRET") == ""
+
+
+class TestPingTarget:
+    """BATCH_ROLE_ID resolves to either a role or a server-wide ping. Copying
+    the server id is the obvious mistake, since that *is* the @everyone role."""
+
+    def test_the_server_id_means_everyone(self, monkeypatch):
+        from bot.config import _ping_target
+
+        monkeypatch.setenv("BATCH_ROLE_ID", "999")
+        assert _ping_target(999) == (None, True)
+
+    @pytest.mark.parametrize("word", ["everyone", "@everyone", "EVERYONE", "all"])
+    def test_the_word_everyone_is_accepted(self, monkeypatch, word):
+        from bot.config import _ping_target
+
+        monkeypatch.setenv("BATCH_ROLE_ID", word)
+        assert _ping_target(999) == (None, True)
+
+    def test_a_real_role_id_is_kept_as_a_role(self, monkeypatch):
+        from bot.config import _ping_target
+
+        monkeypatch.setenv("BATCH_ROLE_ID", "12345")
+        assert _ping_target(999) == (12345, False)
+
+    def test_unset_means_no_ping(self, monkeypatch):
+        from bot.config import _ping_target
+
+        monkeypatch.delenv("BATCH_ROLE_ID", raising=False)
+        assert _ping_target(999) == (None, False)

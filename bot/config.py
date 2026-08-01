@@ -66,6 +66,24 @@ def _optional_int(name: str) -> int | None:
         raise ConfigError(f"{name} must be a numeric Discord ID, got {raw!r}.") from exc
 
 
+def _ping_target(guild_id: int) -> tuple[int | None, bool]:
+    """Resolve BATCH_ROLE_ID into (role id, ping everyone).
+
+    Accepts the word "everyone", and also recognises the server id, since
+    that is the id of the @everyone role and copying it is the obvious mistake
+    to make when looking for a role to ping.
+    """
+    raw = os.environ.get("BATCH_ROLE_ID", "").strip()
+    if not raw:
+        return None, False
+    if raw.casefold() in ("everyone", "@everyone", "all"):
+        return None, True
+    role_id = _optional_int("BATCH_ROLE_ID")
+    if role_id == guild_id:
+        return None, True
+    return role_id, False
+
+
 def parse_clock(raw: str) -> time:
     """Parse an HH:MM clock time. Shared by env loading and /config set."""
     try:
@@ -110,6 +128,10 @@ class Config:
     guild_id: int
     announce_channel_id: int
     batch_role_id: int | None
+    # Set when alerts should ping the whole server. The server-wide role is
+    # mentioned by name rather than by id, so it is tracked separately instead
+    # of being smuggled through batch_role_id.
+    ping_everyone: bool
     # Who to DM if the portal session dies, and the fallback ping target when
     # role membership is unavailable.
     owner_discord_id: int
@@ -156,11 +178,15 @@ class Config:
                 "`python -m scripts.link_session` to capture a refresh token."
             )
 
+        guild_id = _required_int("DISCORD_GUILD_ID")
+        batch_role_id, ping_everyone = _ping_target(guild_id)
+
         return cls(
             discord_token=_required("DISCORD_TOKEN"),
-            guild_id=_required_int("DISCORD_GUILD_ID"),
+            guild_id=guild_id,
             announce_channel_id=_required_int("ANNOUNCE_CHANNEL_ID"),
-            batch_role_id=_optional_int("BATCH_ROLE_ID"),
+            batch_role_id=batch_role_id,
+            ping_everyone=ping_everyone,
             owner_discord_id=_required_int("OWNER_DISCORD_ID"),
             portal_api_url=os.environ.get("PORTAL_API_URL", DEFAULT_API_URL).rstrip("/"),
             portal_anon_key=_secret("PORTAL_ANON_KEY") or _required("PORTAL_ANON_KEY"),

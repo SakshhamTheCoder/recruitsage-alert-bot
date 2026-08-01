@@ -274,19 +274,12 @@ class AlertService:
         log.info("Sent %s for %s to %d recipient(s)", kind, job.title, len(mentions))
 
     def _role_mention(self) -> str:
-        """The ping that heads a new announcement.
-
-        Built from the Role object rather than by hand, because the server-wide
-        role is mentioned as the literal "@everyone" -- formatting it as
-        <@&id> renders as "@@everyone" and pings nobody.
-        """
-        if not self._config.batch_role_id:
-            return ""
-        guild = self._bot.get_guild(self._config.guild_id)
-        role = guild.get_role(self._config.batch_role_id) if guild else None
-        if role is not None:
-            return role.mention
-        return f"<@&{self._config.batch_role_id}>"
+        """The ping that heads a new announcement."""
+        if self._config.ping_everyone:
+            return "@everyone"
+        if self._config.batch_role_id:
+            return f"<@&{self._config.batch_role_id}>"
+        return ""
 
     def _allowed_mentions(self) -> discord.AllowedMentions:
         """Mentions in bot messages are inert unless explicitly permitted."""
@@ -301,32 +294,43 @@ class AlertService:
         guild = self._bot.get_guild(self._config.guild_id)
         settled = self._store.users_settled_on(job_id)
 
-        if guild is None or self._config.batch_role_id is None:
+        if guild is None:
             return [] if self._config.owner_discord_id in settled else [
                 f"<@{self._config.owner_discord_id}>"
             ]
 
-        role = guild.get_role(self._config.batch_role_id)
-        if role is None:
-            log.warning("Role %s not found in guild.", self._config.batch_role_id)
-            return []
+        # Whoever is in the server (or the role) right now, so anyone who joined
+        # since the posting appeared is reminded from their first reminder on.
+        if self._config.ping_everyone:
+            candidates = list(guild.members)
+            fallback = "@everyone"
+        elif self._config.batch_role_id:
+            role = guild.get_role(self._config.batch_role_id)
+            if role is None:
+                log.warning("Role %s not found in guild.", self._config.batch_role_id)
+                return []
+            candidates = list(role.members)
+            fallback = role.mention
+        else:
+            return [] if self._config.owner_discord_id in settled else [
+                f"<@{self._config.owner_discord_id}>"
+            ]
 
-        if not role.members:
+        if not candidates:
             log.warning(
-                "No member list for role %s — enable the Server Members intent to skip "
-                "people who already applied. Pinging the whole role for now.",
-                role.name,
+                "No member list available — enable the Server Members intent to skip "
+                "people who already applied. Pinging everyone for now."
             )
-            return [role.mention]
+            return [fallback]
 
         pending = [
             member.mention
-            for member in role.members
+            for member in candidates
             if not member.bot and member.id not in settled
         ]
         # Each mention costs ~22 characters and Discord caps a message at 2000,
         # so past a point naming people individually stops fitting. Falling back
-        # to the role keeps the reminder going out.
+        # keeps the reminder going out.
         if len(pending) > MAX_INDIVIDUAL_MENTIONS:
-            return [role.mention]
+            return [fallback]
         return pending

@@ -100,17 +100,24 @@ class AlertBot(commands.Bot):
         if not permissions.embed_links:
             log.warning("No permission to embed links in #%s — postings will not render.", channel.name)
 
-        role = guild.get_role(self.config.batch_role_id) if self.config.batch_role_id else None
-        if role is None:
-            return
-        # Mentioning @everyone, or any role not marked mentionable, requires the
+        # Mentioning @everyone, or a role not marked mentionable, needs the
         # Mention Everyone permission.
-        needs_permission = role.is_default() or not role.mentionable
+        if self.config.ping_everyone:
+            target, needs_permission = "@everyone", True
+        elif self.config.batch_role_id:
+            role = guild.get_role(self.config.batch_role_id)
+            if role is None:
+                log.warning("Role %s not found in %s.", self.config.batch_role_id, guild.name)
+                return
+            target, needs_permission = f"@{role.name}", not role.mentionable
+        else:
+            return
+
         if needs_permission and not permissions.mention_everyone:
             log.warning(
                 "Cannot ping %s — grant the bot 'Mention @everyone, @here and All Roles' "
                 "in #%s, or mark the role mentionable. Alerts will post but notify nobody.",
-                role.name if not role.is_default() else "@everyone",
+                target,
                 channel.name,
             )
 
