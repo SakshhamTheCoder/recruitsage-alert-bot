@@ -72,6 +72,47 @@ class AlertBot(commands.Bot):
 
     async def on_ready(self) -> None:
         log.info("Signed in as %s", self.user)
+        self._warn_about_ping_permissions()
+
+    def _warn_about_ping_permissions(self) -> None:
+        """Check the bot can actually deliver the pings it is configured to send.
+
+        A missing permission produces a message that looks correct but notifies
+        nobody, which is indistinguishable from the bot not running.
+        """
+        guild = self.get_guild(self.config.guild_id)
+        if guild is None:
+            log.warning("Not in guild %s — check DISCORD_GUILD_ID.", self.config.guild_id)
+            return
+
+        channel = guild.get_channel(self.config.announce_channel_id)
+        if channel is None:
+            log.warning(
+                "Announce channel %s not found in %s.",
+                self.config.announce_channel_id,
+                guild.name,
+            )
+            return
+
+        permissions = channel.permissions_for(guild.me)
+        if not permissions.send_messages:
+            log.warning("No permission to send messages in #%s.", channel.name)
+        if not permissions.embed_links:
+            log.warning("No permission to embed links in #%s — postings will not render.", channel.name)
+
+        role = guild.get_role(self.config.batch_role_id) if self.config.batch_role_id else None
+        if role is None:
+            return
+        # Mentioning @everyone, or any role not marked mentionable, requires the
+        # Mention Everyone permission.
+        needs_permission = role.is_default() or not role.mentionable
+        if needs_permission and not permissions.mention_everyone:
+            log.warning(
+                "Cannot ping %s — grant the bot 'Mention @everyone, @here and All Roles' "
+                "in #%s, or mark the role mentionable. Alerts will post but notify nobody.",
+                role.name if not role.is_default() else "@everyone",
+                channel.name,
+            )
 
     @tasks.loop(minutes=15)
     async def poll_loop(self) -> None:

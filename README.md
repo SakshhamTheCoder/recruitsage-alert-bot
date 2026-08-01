@@ -70,7 +70,16 @@ The bot needs it to work out who has not applied yet. Without it, reminders
 fall back to pinging the whole role.
 
 Invite it with the `bot` and `applications.commands` scopes, and the
-**Send Messages**, **Embed Links**, and **Read Message History** permissions.
+**Send Messages**, **Embed Links**, **Read Message History**, and
+**Mention @everyone, @here and All Roles** permissions:
+
+```
+https://discord.com/api/oauth2/authorize?client_id=YOUR_APP_ID&permissions=216064&scope=bot%20applications.commands
+```
+
+That last permission is what lets the bot actually ping. Without it, alerts
+still post but notify nobody, which looks identical to the bot being down. The
+bot checks this at startup and logs a warning if it cannot ping.
 
 **3. Fill in the IDs**
 

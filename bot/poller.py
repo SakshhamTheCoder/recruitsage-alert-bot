@@ -213,6 +213,7 @@ class AlertService:
                     content=self._role_mention(),
                     embed=job_embed(job, applied, skipped),
                     view=job_view(job),
+                    allowed_mentions=self._allowed_mentions(),
                 )
             except discord.HTTPException as exc:
                 log.error("Failed to announce %s: %s", job.title, exc)
@@ -263,7 +264,7 @@ class AlertService:
                 nudge_text(job, mentions),
                 view=job_view(job),
                 reference=reference,
-                allowed_mentions=discord.AllowedMentions(users=True, roles=True),
+                allowed_mentions=self._allowed_mentions(),
             )
         except discord.HTTPException as exc:
             log.error("Failed to send %s for %s: %s", kind, job.title, exc)
@@ -273,9 +274,23 @@ class AlertService:
         log.info("Sent %s for %s to %d recipient(s)", kind, job.title, len(mentions))
 
     def _role_mention(self) -> str:
-        if self._config.batch_role_id:
-            return f"<@&{self._config.batch_role_id}>"
-        return ""
+        """The ping that heads a new announcement.
+
+        Built from the Role object rather than by hand, because the server-wide
+        role is mentioned as the literal "@everyone" -- formatting it as
+        <@&id> renders as "@@everyone" and pings nobody.
+        """
+        if not self._config.batch_role_id:
+            return ""
+        guild = self._bot.get_guild(self._config.guild_id)
+        role = guild.get_role(self._config.batch_role_id) if guild else None
+        if role is not None:
+            return role.mention
+        return f"<@&{self._config.batch_role_id}>"
+
+    def _allowed_mentions(self) -> discord.AllowedMentions:
+        """Mentions in bot messages are inert unless explicitly permitted."""
+        return discord.AllowedMentions(everyone=True, roles=True, users=True)
 
     def _pending_mentions(self, job_id: str) -> list[str]:
         """Who still needs reminding about this posting.
