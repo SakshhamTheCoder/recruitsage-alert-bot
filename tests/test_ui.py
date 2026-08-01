@@ -197,3 +197,19 @@ class TestApplyLink:
             make_job(apply_url="https://careers.acme.com/1", jd_url="https://cdn/jd.pdf")
         )
         assert len(view.children) <= 5
+
+
+class TestNudgeAcrossChannels:
+    """When reminders live in their own channel, a reply cannot reach the
+    announcement, so the reminder carries a link to it instead."""
+
+    def test_a_link_is_included_when_given(self):
+        text = nudge_text(make_job(), ["<@1>"], "https://discord.com/channels/1/2/3")
+        assert "[Original posting](https://discord.com/channels/1/2/3)" in text
+
+    def test_no_link_when_replying_in_the_same_channel(self):
+        assert "Original posting" not in nudge_text(make_job(), ["<@1>"])
+
+    def test_the_mention_still_leads(self):
+        text = nudge_text(make_job(), ["<@1>"], "https://discord.com/channels/1/2/3")
+        assert text.startswith("<@1>")

@@ -138,8 +138,14 @@ def footer_text(applied: int, skipped: int) -> str:
     return " · ".join(parts)
 
 
-def nudge_text(job: Job, mentions: list[str]) -> str:
-    """The reminder that accompanies a re-ping of an existing posting."""
+def nudge_text(
+    job: Job, mentions: list[str], announcement_url: str | None = None
+) -> str:
+    """The reminder that accompanies a re-ping of an existing posting.
+
+    `announcement_url` is supplied when reminders live in a different channel
+    from announcements, where a reply cannot reach across.
+    """
     who = " ".join(mentions)
     if job.deadline:
         remaining = job.deadline - datetime.now(timezone.utc)
@@ -148,4 +154,8 @@ def nudge_text(job: Job, mentions: list[str]) -> str:
     else:
         urgency = "Reminder"
         when = "is closing soon"
-    return f"{who}\n{urgency} — **{job.company}** {job.title} {when}."
+
+    line = f"{who}\n{urgency} — **{job.company}** {job.title} {when}."
+    if announcement_url:
+        line += f"\n[Original posting]({announcement_url})"
+    return line

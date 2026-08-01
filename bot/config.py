@@ -127,6 +127,9 @@ class Config:
     discord_token: str
     guild_id: int
     announce_channel_id: int
+    # Where deadline reminders go. Defaults to the announce channel, so the
+    # two can be split without anything else changing.
+    reminder_channel_id: int
     batch_role_id: int | None
     # Set when alerts should ping the whole server. The server-wide role is
     # mentioned by name rather than by id, so it is tracked separately instead
@@ -179,12 +182,14 @@ class Config:
             )
 
         guild_id = _required_int("DISCORD_GUILD_ID")
+        announce_channel_id = _required_int("ANNOUNCE_CHANNEL_ID")
         batch_role_id, ping_everyone = _ping_target(guild_id)
 
         return cls(
             discord_token=_required("DISCORD_TOKEN"),
             guild_id=guild_id,
-            announce_channel_id=_required_int("ANNOUNCE_CHANNEL_ID"),
+            announce_channel_id=announce_channel_id,
+            reminder_channel_id=_optional_int("REMINDER_CHANNEL_ID") or announce_channel_id,
             batch_role_id=batch_role_id,
             ping_everyone=ping_everyone,
             owner_discord_id=_required_int("OWNER_DISCORD_ID"),

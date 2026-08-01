@@ -23,6 +23,7 @@ def settings(tmp_path):
         discord_token="t",
         guild_id=1,
         announce_channel_id=2,
+        reminder_channel_id=2,
         batch_role_id=3,
         ping_everyone=False,
         owner_discord_id=4,
@@ -74,7 +75,7 @@ class TestOverrides:
         path = str(tmp_path / "persist.sqlite3")
         store = Store(path)
         config = Config(
-            discord_token="t", guild_id=1, announce_channel_id=2, batch_role_id=None, ping_everyone=True,
+            discord_token="t", guild_id=1, announce_channel_id=2, reminder_channel_id=2, batch_role_id=None, ping_everyone=True,
             owner_discord_id=4, portal_api_url="u", portal_anon_key="a",
             portal_refresh_token="r", portal_email="e", portal_password="p",
             target_batch="2027",

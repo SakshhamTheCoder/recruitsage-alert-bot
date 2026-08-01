@@ -85,7 +85,13 @@ bot checks this at startup and logs a warning if it cannot ping.
 
 Turn on Developer Mode in Discord (Settings → Advanced), then right-click to
 copy IDs for `DISCORD_GUILD_ID`, `ANNOUNCE_CHANNEL_ID`, `BATCH_ROLE_ID` (the
-role to ping, e.g. `@2027`) and `OWNER_DISCORD_ID` (yourself).
+role to ping, e.g. `@2027`, or the word `everyone`) and `OWNER_DISCORD_ID`
+(yourself).
+
+Set `REMINDER_CHANNEL_ID` as well to keep deadline reminders in their own
+channel, leaving the announce channel as a clean list of new postings. Leave it
+blank to keep everything together. Reminders sent to a separate channel carry a
+link back to the original announcement, since a reply cannot cross channels.
 
 **4. Give it portal credentials**
 

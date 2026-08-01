@@ -60,6 +60,7 @@ def bot(tmp_path):
         discord_token="t",
         guild_id=1,
         announce_channel_id=2,
+        reminder_channel_id=2,
         batch_role_id=None,
         ping_everyone=True,
         owner_discord_id=OWNER,

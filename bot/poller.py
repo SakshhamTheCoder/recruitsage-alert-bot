@@ -195,12 +195,22 @@ class AlertService:
     # -- discord side ------------------------------------------------------
 
     async def dispatch_due(self) -> None:
-        channel = self._bot.get_channel(self._config.announce_channel_id)
-        if channel is None:
+        announce_channel = self._bot.get_channel(self._config.announce_channel_id)
+        if announce_channel is None:
             log.error("Announce channel %s not found.", self._config.announce_channel_id)
             return
-        await self._announce_new(channel)
-        await self._send_due_nudges(channel)
+
+        reminder_channel = self._bot.get_channel(self._config.reminder_channel_id)
+        if reminder_channel is None:
+            log.error(
+                "Reminder channel %s not found — sending reminders to the announce "
+                "channel instead.",
+                self._config.reminder_channel_id,
+            )
+            reminder_channel = announce_channel
+
+        await self._announce_new(announce_channel)
+        await self._send_due_nudges(reminder_channel)
 
     async def _announce_new(self, channel: discord.abc.Messageable) -> None:
         for job_id in self._store.jobs_awaiting_announcement(self._now()):
@@ -252,16 +262,29 @@ class AlertService:
             log.info("Skipping %s for %s — nobody left to remind", kind, job.title)
             return
 
+        # A reply only works within one channel. When reminders live somewhere
+        # else, link back to the announcement instead so the original posting is
+        # still one click away.
         reference = None
+        announcement_url = None
         message_id = self._store.message_id_for(job.id)
-        if message_id and isinstance(channel, discord.abc.GuildChannel):
+        same_channel = self._config.reminder_channel_id == self._config.announce_channel_id
+
+        if message_id and same_channel:
             reference = discord.MessageReference(
-                message_id=message_id, channel_id=channel.id, fail_if_not_exists=False
+                message_id=message_id,
+                channel_id=self._config.announce_channel_id,
+                fail_if_not_exists=False,
+            )
+        elif message_id:
+            announcement_url = (
+                f"https://discord.com/channels/{self._config.guild_id}"
+                f"/{self._config.announce_channel_id}/{message_id}"
             )
 
         try:
             await channel.send(
-                nudge_text(job, mentions),
+                nudge_text(job, mentions, announcement_url),
                 view=job_view(job),
                 reference=reference,
                 allowed_mentions=self._allowed_mentions(),

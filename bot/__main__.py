@@ -85,20 +85,32 @@ class AlertBot(commands.Bot):
             log.warning("Not in guild %s — check DISCORD_GUILD_ID.", self.config.guild_id)
             return
 
-        channel = guild.get_channel(self.config.announce_channel_id)
-        if channel is None:
-            log.warning(
-                "Announce channel %s not found in %s.",
-                self.config.announce_channel_id,
-                guild.name,
-            )
-            return
+        targets = {
+            "announcements": self.config.announce_channel_id,
+            "reminders": self.config.reminder_channel_id,
+        }
+        channel = None
+        for purpose, channel_id in targets.items():
+            found = guild.get_channel(channel_id)
+            if found is None:
+                log.warning(
+                    "Channel %s for %s not found in %s.", channel_id, purpose, guild.name
+                )
+                continue
+            channel = found  # the ping check below needs any one of them
 
+            permissions = found.permissions_for(guild.me)
+            if not permissions.send_messages:
+                log.warning("No permission to send %s in #%s.", purpose, found.name)
+            if not permissions.embed_links:
+                log.warning(
+                    "No permission to embed links in #%s — postings will not render.",
+                    found.name,
+                )
+
+        if channel is None:
+            return
         permissions = channel.permissions_for(guild.me)
-        if not permissions.send_messages:
-            log.warning("No permission to send messages in #%s.", channel.name)
-        if not permissions.embed_links:
-            log.warning("No permission to embed links in #%s — postings will not render.", channel.name)
 
         # Mentioning @everyone, or a role not marked mentionable, needs the
         # Mention Everyone permission.
