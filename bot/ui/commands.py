@@ -262,7 +262,12 @@ def register_commands(bot) -> None:
         )
         embed.add_field(
             name="Portal session",
-            value="Connected" if healthy else "Expired — re-run `scripts.link_session`",
+            value=(
+                "Connected"
+                if healthy
+                else "Expired — checks are paused. Re-run `scripts.link_session`, "
+                     "then restart the bot."
+            ),
             inline=False,
         )
 

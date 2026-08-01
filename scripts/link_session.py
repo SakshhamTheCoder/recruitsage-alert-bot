@@ -17,13 +17,16 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import sys
 from pathlib import Path
 
 import httpx
+from dotenv import load_dotenv
 
 from bot.portal import browser_headers
+from bot.store import Store
 
 PORTAL = "https://recruit.thapar.edu"
 API_URL = "https://api.recruit.thapar.edu"
@@ -33,7 +36,13 @@ INSTRUCTIONS = f"""
 Linking your RecruitSage session
 ================================
 
-1. Open {PORTAL} in Chrome and sign in with your Thapar Google account.
+1. Open an INCOGNITO window (Ctrl+Shift+N) and sign in to {PORTAL}
+   with your Thapar Google account.
+
+   Incognito matters. A normal tab keeps refreshing the same session in
+   the background, and because refresh tokens rotate on every use, the
+   browser and the bot end up invalidating each other within hours.
+
 2. Press F12 to open DevTools, then go to the "Application" tab.
 3. In the left sidebar: Local Storage -> {PORTAL}
 4. Find the key that starts with  sb-  and ends with  -auth-token
@@ -110,6 +119,24 @@ async def verify(refresh_token: str, anon_key: str) -> str:
     return rotated
 
 
+def update_store(refresh_token: str) -> str:
+    """Overwrite the token the bot actually starts from.
+
+    The bot prefers the stored token over .env, because rotation happens at
+    runtime and the file would otherwise go stale. That means writing only to
+    .env would leave a dead token in place and re-linking would appear to do
+    nothing.
+    """
+    load_dotenv()
+    database_path = os.environ.get("DATABASE_PATH", "data/alerts.sqlite3")
+    store = Store(database_path)
+    try:
+        store.set_meta("portal_refresh_token", refresh_token)
+    finally:
+        store.close()
+    return database_path
+
+
 def update_env(refresh_token: str, email: str) -> None:
     lines = ENV_PATH.read_text(encoding="utf-8").splitlines() if ENV_PATH.exists() else []
 
@@ -148,13 +175,18 @@ def main() -> None:
     refresh_token, email = extract(payload)
     rotated = asyncio.run(verify(refresh_token, anon_key))
     update_env(rotated, email)
+    database_path = update_store(rotated)
 
     print("\nSession linked and verified.")
     if email:
         print(f"Signed in as: {email}")
     print(f"Token written to: {ENV_PATH}")
-    print("\nIMPORTANT: log out of RecruitSage in the browser only if you must —")
-    print("logging out invalidates this token and you would need to link again.")
+    print(f"          and to: {database_path}")
+    print("\nNow CLOSE the incognito window without logging out. Closing discards")
+    print("the browser's copy; logging out revokes the session server-side and")
+    print("would take this token with it.")
+    print("\nRestart the bot so it picks up the new token:")
+    print("  sudo systemctl restart recruitsage-bot")
 
 
 if __name__ == "__main__":

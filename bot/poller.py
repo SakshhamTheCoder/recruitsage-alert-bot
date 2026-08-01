@@ -50,6 +50,7 @@ class AlertService:
         self._auth_failure_reported = False
         self._quiet_hours_logged = False
         self._last_poll: datetime | None = None
+        self._session_dead = False
 
     @property
     def last_poll(self) -> datetime | None:
@@ -103,6 +104,13 @@ class AlertService:
         # lost: a posting found at 03:00 has its announcement held until the
         # window opens regardless, so discovering it at 07:00 is the same
         # outcome with none of the overnight traffic.
+        # A rejected refresh token never recovers on its own, so retrying every
+        # quarter hour just throws failed auth attempts at the portal until
+        # someone notices. Stop until the token is replaced and the bot
+        # restarted.
+        if self._session_dead:
+            return
+
         now = self._now()
         if not self._settings.active_window.contains(now):
             if not self._quiet_hours_logged:
@@ -146,16 +154,38 @@ class AlertService:
         return moment.astimezone(self._config.timezone) if moment else None
 
     async def _report_auth_failure(self, message: str) -> None:
-        """Tell the owner once, by DM, that the session needs re-linking."""
+        """Tell the owner the session needs re-linking, and stop polling."""
         log.error("%s", message)
         if self._auth_failure_reported:
             return
         self._auth_failure_reported = True
+        self._session_dead = True
+
+        notice = (
+            f"<@{self._config.owner_discord_id}> **RecruitSage alerts are paused.**\n\n"
+            f"{message}\n\n"
+            "Nothing will be checked until the session is relinked and the bot "
+            "restarted."
+        )
+
         try:
             owner = await self._bot.fetch_user(self._config.owner_discord_id)
-            await owner.send(f"RecruitSage alerts are paused.\n\n{message}")
+            await owner.send(notice)
+            return
         except discord.HTTPException as exc:
-            log.warning("Could not DM the owner about the auth failure: %s", exc)
+            # Server-member DMs are off by default for many people, so a failed
+            # DM must not be the end of it -- a silently dead bot is the whole
+            # failure this is meant to prevent.
+            log.warning("Could not DM the owner (%s); falling back to the channel.", exc)
+
+        channel = self._bot.get_channel(self._config.announce_channel_id)
+        if channel is None:
+            log.error("Could not reach the announce channel to report the failure either.")
+            return
+        try:
+            await channel.send(notice)
+        except discord.HTTPException as exc:
+            log.error("Could not post the auth failure notice: %s", exc)
 
     # -- discord side ------------------------------------------------------
 
