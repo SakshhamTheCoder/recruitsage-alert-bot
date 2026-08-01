@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 
 import pytest
 
+from bot.portal.models import PORTAL_TIMEZONE as IST
 from bot.portal.models import build_job, matches_batch, parse_timestamp
 
 
@@ -39,10 +40,16 @@ class TestParseTimestamp:
     def test_accepts_postgrest_timestamp_shapes(self, raw):
         assert parse_timestamp(raw) == datetime(2026, 8, 12, 17, tzinfo=timezone.utc)
 
-    def test_naive_timestamps_are_treated_as_utc(self):
+    def test_naive_timestamps_are_read_as_campus_time(self):
         assert parse_timestamp("2026-08-12T17:00:00") == datetime(
-            2026, 8, 12, 17, tzinfo=timezone.utc
+            2026, 8, 12, 11, 30, tzinfo=timezone.utc
         )
+
+    def test_a_bare_deadline_keeps_the_hour_the_portal_shows(self):
+        """The portal listed this one as "1 Aug, 11:00 pm"; it must not become
+        4:30 am the next day, which is what reading it as UTC produced."""
+        deadline = parse_timestamp("2026-08-01T23:00:00")
+        assert deadline.astimezone(IST) == datetime(2026, 8, 1, 23, tzinfo=IST)
 
     @pytest.mark.parametrize("raw", [None, "", "not a date", 12345])
     def test_unparseable_values_yield_none(self, raw):

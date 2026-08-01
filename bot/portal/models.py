@@ -11,6 +11,16 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
+
+# `application_deadline` arrives as a bare wall clock ("2026-08-01T23:00:00"),
+# and the portal means campus time by it -- that row is the 11pm deadline its own
+# page shows. Reading it as UTC put every deadline 5.5 hours late, which fired
+# the "last chance" nudge after applications had already closed.
+#
+# This is the portal's own convention, not the viewer's, so it stays fixed here
+# rather than following TIMEZONE -- that setting decides when *we* ping people.
+PORTAL_TIMEZONE = ZoneInfo("Asia/Kolkata")
 
 
 @dataclass(frozen=True)
@@ -40,7 +50,11 @@ class Job:
 
 
 def parse_timestamp(raw: Any) -> datetime | None:
-    """Parse a PostgREST timestamp into an aware UTC datetime."""
+    """Parse a PostgREST timestamp into an aware UTC datetime.
+
+    A timestamp carrying no offset is read as `PORTAL_TIMEZONE`, because that is
+    what the portal means by one.
+    """
     if not raw or not isinstance(raw, str):
         return None
     text = raw.strip().replace(" ", "T")
@@ -55,7 +69,7 @@ def parse_timestamp(raw: Any) -> datetime | None:
     except ValueError:
         return None
     if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
+        parsed = parsed.replace(tzinfo=PORTAL_TIMEZONE)
     return parsed.astimezone(timezone.utc)
 
 
