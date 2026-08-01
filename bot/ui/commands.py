@@ -73,6 +73,22 @@ class JobPages(discord.ui.View):
         await self._turn(interaction, 1)
 
 
+async def refuse_non_owner(interaction: discord.Interaction, bot) -> bool:
+    """Reply and return True when the caller may not change settings.
+
+    Settings decide when everyone in the server is reminded, so anyone else
+    could silence the lot. Kept as one function rather than repeated inline, so
+    a command added later cannot quietly omit the check.
+    """
+    if interaction.user.id == bot.config.owner_discord_id:
+        return False
+    await interaction.response.send_message(
+        "Only the bot owner can change settings. `/config show` is open to everyone.",
+        ephemeral=True,
+    )
+    return True
+
+
 def register_commands(bot) -> None:
     @bot.tree.command(name="pending", description="Open postings you have not applied to yet")
     async def pending(interaction: discord.Interaction) -> None:
@@ -172,7 +188,12 @@ def register_commands(bot) -> None:
         await interaction.response.send_message(view.content(), view=view, ephemeral=True)
 
     config_group = discord.app_commands.Group(
-        name="config", description="View or change how the bot behaves (owner only)"
+        name="config",
+        description="View or change how the bot behaves (owner only)",
+        # Hides the command from ordinary members. The owner check below is the
+        # actual guard; this only keeps a command nobody else can use out of
+        # their picker.
+        default_permissions=discord.Permissions(manage_guild=True),
     )
 
     @config_group.command(name="show", description="Current settings")
@@ -202,11 +223,7 @@ def register_commands(bot) -> None:
         setting: discord.app_commands.Choice[str],
         value: str,
     ) -> None:
-        # Anyone could otherwise silence everyone else's reminders.
-        if interaction.user.id != bot.config.owner_discord_id:
-            await interaction.response.send_message(
-                "Only the bot owner can change settings.", ephemeral=True
-            )
+        if await refuse_non_owner(interaction, bot):
             return
 
         try:
@@ -229,10 +246,7 @@ def register_commands(bot) -> None:
     async def config_reset(
         interaction: discord.Interaction, setting: discord.app_commands.Choice[str]
     ) -> None:
-        if interaction.user.id != bot.config.owner_discord_id:
-            await interaction.response.send_message(
-                "Only the bot owner can change settings.", ephemeral=True
-            )
+        if await refuse_non_owner(interaction, bot):
             return
 
         restored = bot.settings.reset(setting.value)
