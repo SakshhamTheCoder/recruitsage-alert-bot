@@ -51,6 +51,9 @@ class AlertService:
         self._quiet_hours_logged = False
         self._last_poll: datetime | None = None
         self._session_dead = False
+        # Announcements whose deadline moved after they were posted, waiting to
+        # be re-rendered on the next dispatch.
+        self._stale_announcements: set[str] = set()
 
     @property
     def last_poll(self) -> datetime | None:
@@ -140,6 +143,8 @@ class AlertService:
         known = self._store.known_job_ids()
         for job in jobs:
             if job.id in known:
+                if self._store.deadline_for(job.id) != job.deadline:
+                    self._stale_announcements.add(job.id)
                 # Refreshes the title and deadline. The stored announce time is
                 # deliberately left untouched, so an edited posting is not
                 # re-announced.
@@ -210,6 +215,9 @@ class AlertService:
             reminder_channel = announce_channel
 
         await self._announce_new(announce_channel)
+        # Before the nudges, so a reminder never points back at an announcement
+        # still showing the old deadline.
+        await self._refresh_moved_deadlines(announce_channel)
         await self._send_due_nudges(reminder_channel)
 
     async def _announce_new(self, channel: discord.abc.Messageable) -> None:
@@ -230,6 +238,42 @@ class AlertService:
                 continue
             self._store.mark_announced(job.id, message.id)
             log.info("Announced %s (%s)", job.title, job.company)
+
+    async def _refresh_moved_deadlines(
+        self, channel: discord.TextChannel | discord.Thread
+    ) -> None:
+        """Re-render announcements whose deadline changed since they were sent.
+
+        Postings do get extended, and an embed left showing the old time is
+        worse than one that never existed: people plan around a deadline that is
+        no longer real. Only postings whose deadline actually moved are edited,
+        so an ordinary tick sends nothing.
+
+        The pending set is in memory, so a restart between the poll that noticed
+        the change and this tick drops the edit. Reminders and every command read
+        the stored deadline, which is already correct by then -- what is lost is
+        one stale embed, never an alert.
+        """
+        while self._stale_announcements:
+            job_id = self._stale_announcements.pop()
+            job = self._jobs.get(job_id)
+            message_id = self._store.message_id_for(job_id)
+            # Seeded postings carry no message to edit, and one that vanished
+            # from the portal has nothing left to render.
+            if job is None or message_id is None:
+                continue
+
+            applied, skipped = self._store.applied_counts(job_id)
+            try:
+                await channel.get_partial_message(message_id).edit(
+                    embed=job_embed(job, applied, skipped), view=job_view(job)
+                )
+            except discord.NotFound:
+                log.info("Announcement for %s was deleted; nothing to refresh", job.title)
+            except discord.HTTPException as exc:
+                log.warning("Could not refresh the embed for %s: %s", job.title, exc)
+            else:
+                log.info("Refreshed %s (%s) — deadline moved", job.title, job.company)
 
     async def _send_due_nudges(self, channel: discord.abc.Messageable) -> None:
         now = self._now()
