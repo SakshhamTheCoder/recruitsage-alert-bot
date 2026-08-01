@@ -132,3 +132,76 @@ class TestMatchesBatch:
         job = build_job(job_row(job_eligibilities=[]))
         assert job.batch_unverified is True
         assert matches_batch(job, "2027") is True
+
+
+class TestPayFormatting:
+    """The portal stores pay inconsistently, so the guess must degrade to the
+    raw value rather than confidently print a wrong number."""
+
+    def test_rupee_amounts_become_lakhs(self):
+        job = build_job(job_row(job_salaries=[{"ctc": 1800000}]))
+        assert job.salary_note == "18 LPA"
+
+    def test_values_already_in_lakhs_are_left_alone(self):
+        job = build_job(job_row(job_salaries=[{"ctc": 18}]))
+        assert job.salary_note == "18 LPA"
+
+    def test_a_range_is_shown_as_a_range(self):
+        job = build_job(job_row(job_salaries=[{"min_ctc": 1200000, "max_ctc": 1800000}]))
+        assert job.salary_note == "12 LPA – 18 LPA"
+
+    def test_identical_bounds_collapse_to_one_figure(self):
+        job = build_job(job_row(job_salaries=[{"min_ctc": 1800000, "max_ctc": 1800000}]))
+        assert job.salary_note == "18 LPA"
+
+    def test_stipends_are_shown_per_month(self):
+        job = build_job(job_row(job_salaries=[{"stipend": 50000}]))
+        assert job.salary_note == "₹50,000/month stipend"
+
+    def test_free_text_passes_through(self):
+        job = build_job(job_row(job_salaries=[{"ctc": "As per industry standards"}]))
+        assert job.salary_note == "As per industry standards"
+
+    def test_no_salary_rows_yields_nothing(self):
+        assert build_job(job_row(job_salaries=[])).salary_note is None
+
+    def test_zero_is_not_reported_as_pay(self):
+        assert build_job(job_row(job_salaries=[{"ctc": 0}])).salary_note is None
+
+
+class TestEligibilityDetails:
+    def test_cgpa_cutoff_is_read(self):
+        job = build_job(job_row(job_eligibilities=[{"eligible_batches": ["2027"], "cgpa": 6.5}]))
+        assert job.cgpa_cutoff == "6.5"
+
+    def test_whole_cgpa_loses_the_trailing_zero(self):
+        job = build_job(job_row(job_eligibilities=[{"eligible_batches": ["2027"], "cgpa": 7.0}]))
+        assert job.cgpa_cutoff == "7"
+
+    def test_a_permanent_backlog_ban_wins(self):
+        job = build_job(
+            job_row(job_eligibilities=[{"eligible_batches": ["2027"], "disallow_backlog_ever": True}])
+        )
+        assert job.allows_backlogs is False
+
+    def test_allowed_backlogs_are_recorded(self):
+        job = build_job(
+            job_row(job_eligibilities=[{"eligible_batches": ["2027"], "allow_backlogs": True}])
+        )
+        assert job.allows_backlogs is True
+
+    def test_unstated_rules_stay_unknown(self):
+        job = build_job(job_row())
+        assert job.cgpa_cutoff is None
+        assert job.allows_backlogs is None
+
+
+class TestLogoUrl:
+    def test_an_https_logo_is_kept(self):
+        job = build_job(job_row(companies={"name": "Acme", "logo_url": "https://cdn/x.png"}))
+        assert job.logo_url == "https://cdn/x.png"
+
+    @pytest.mark.parametrize("bad", [None, "", "not-a-url", "/relative/path.png", 42])
+    def test_anything_discord_cannot_load_is_dropped(self, bad):
+        job = build_job(job_row(companies={"name": "Acme", "logo_url": bad}))
+        assert job.logo_url is None

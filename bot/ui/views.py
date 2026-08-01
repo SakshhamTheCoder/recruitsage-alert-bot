@@ -93,6 +93,11 @@ def job_view(job: Job) -> discord.ui.View:
     view = discord.ui.View(timeout=None)
     view.add_item(_StatusButton(APPLIED, job.id, "I applied", discord.ButtonStyle.success))
     view.add_item(_StatusButton(SKIPPED, job.id, "Not for me", discord.ButtonStyle.secondary))
+    # A link button beats relying on the embed title: it is an obvious target,
+    # and it sits next to the action you take straight after opening the page.
+    view.add_item(
+        discord.ui.Button(label="Open posting", style=discord.ButtonStyle.link, url=job.url)
+    )
     return view
 
 

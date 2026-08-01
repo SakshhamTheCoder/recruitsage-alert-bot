@@ -15,6 +15,12 @@ from bot.ui.embeds import footer_text, job_embed, nudge_text
 from bot.ui.views import _StatusButton, job_view
 
 
+def _status_buttons(view):
+    """The clickable status buttons, excluding the link button, which carries
+    a URL instead of a custom_id."""
+    return [item for item in view.children if getattr(item, "custom_id", None)]
+
+
 def make_job(**overrides) -> Job:
     defaults = dict(
         id="0f9c1e2a-4b7d-4a1e-9c33-77aa10bb22cc",
@@ -33,13 +39,13 @@ def make_job(**overrides) -> Job:
 class TestCustomIdRoundTrip:
     def test_generated_ids_match_the_revival_template(self):
         job = make_job()
-        for item in job_view(job).children:
+        for item in _status_buttons(job_view(job)):
             match = _StatusButton.__discord_ui_compiled_template__.match(item.custom_id)
             assert match is not None, f"{item.custom_id!r} would not survive a restart"
             assert match["job_id"] == job.id
 
     def test_both_actions_are_present_and_distinct(self):
-        buttons = job_view(make_job()).children
+        buttons = _status_buttons(job_view(make_job()))
         assert len(buttons) == 2
         statuses = {
             _StatusButton.__discord_ui_compiled_template__.match(b.custom_id)["status"]
@@ -49,7 +55,7 @@ class TestCustomIdRoundTrip:
 
     def test_custom_ids_stay_within_discord_limit(self):
         # Discord rejects custom_ids over 100 characters.
-        for item in job_view(make_job()).children:
+        for item in _status_buttons(job_view(make_job())):
             assert len(item.custom_id) <= 100
 
 
@@ -58,14 +64,14 @@ class TestJobEmbed:
         embed = job_embed(make_job())
         assert embed.title == "Software Engineer"
         assert embed.author.name == "Acme"
-        deadline_field = next(f for f in embed.fields if f.name == "Deadline")
+        deadline_field = next(f for f in embed.fields if f.name == "Closes")
         # Rendered as a Discord timestamp so it counts down per viewer.
         assert "<t:" in deadline_field.value
 
     def test_missing_deadline_is_stated_not_hidden(self):
         embed = job_embed(make_job(deadline=None))
-        deadline_field = next(f for f in embed.fields if f.name == "Deadline")
-        assert "Not listed" in deadline_field.value
+        deadline_field = next(f for f in embed.fields if f.name == "Closes")
+        assert "Not stated" in deadline_field.value
 
     def test_unverified_batch_is_flagged(self):
         embed = job_embed(make_job(eligible_batches=[], batch_unverified=True))
@@ -84,6 +90,52 @@ class TestJobEmbed:
         names = {f.name for f in embed.fields}
         assert "Location" not in names
         assert "Package" not in names
+
+
+class TestRicherFields:
+    """Fields added from data the portal already returned but we discarded."""
+
+    def test_company_logo_becomes_the_thumbnail(self):
+        embed = job_embed(make_job(logo_url="https://cdn.example/acme.png"))
+        assert embed.thumbnail.url == "https://cdn.example/acme.png"
+
+    def test_no_thumbnail_when_there_is_no_logo(self):
+        assert job_embed(make_job(logo_url=None)).thumbnail.url is None
+
+    def test_cgpa_and_backlog_rules_share_one_line(self):
+        embed = job_embed(make_job(cgpa_cutoff="6.5", allows_backlogs=False))
+        field = next(f for f in embed.fields if f.name == "Eligibility")
+        assert field.value == "CGPA 6.5+ · no backlogs"
+
+    def test_backlogs_allowed_is_stated_too(self):
+        embed = job_embed(make_job(cgpa_cutoff="7", allows_backlogs=True))
+        field = next(f for f in embed.fields if f.name == "Eligibility")
+        assert "backlogs allowed" in field.value
+
+    def test_eligibility_is_omitted_when_nothing_is_known(self):
+        embed = job_embed(make_job(cgpa_cutoff=None, allows_backlogs=None))
+        assert "Eligibility" not in {f.name for f in embed.fields}
+
+    def test_long_selection_process_is_truncated(self):
+        embed = job_embed(make_job(selection_process="Round. " * 100))
+        field = next(f for f in embed.fields if f.name == "Process")
+        assert len(field.value) <= 180
+        assert field.value.endswith("…")
+
+    def test_urgency_escalates_through_three_colours(self):
+        from bot.ui.embeds import CLOSING, NEUTRAL, URGENT
+
+        now = datetime.now(timezone.utc)
+        assert job_embed(make_job(deadline=now + timedelta(hours=2))).colour == URGENT
+        assert job_embed(make_job(deadline=now + timedelta(hours=12))).colour == CLOSING
+        assert job_embed(make_job(deadline=now + timedelta(days=5))).colour == NEUTRAL
+
+
+class TestLinkButton:
+    def test_a_link_to_the_posting_is_offered(self):
+        links = [i for i in job_view(make_job()).children if getattr(i, "url", None)]
+        assert len(links) == 1
+        assert links[0].url.endswith("0f9c1e2a-4b7d-4a1e-9c33-77aa10bb22cc")
 
 
 class TestFooter:
@@ -106,3 +158,11 @@ class TestNudgeText:
 
     def test_handles_a_posting_with_no_deadline(self):
         assert "closing soon" in nudge_text(make_job(deadline=None), ["<@1>"])
+
+    def test_the_final_hours_are_called_out(self):
+        soon = datetime.now(timezone.utc) + timedelta(hours=2)
+        assert "Last chance" in nudge_text(make_job(deadline=soon), ["<@1>"])
+
+    def test_earlier_reminders_are_not_alarmist(self):
+        later = datetime.now(timezone.utc) + timedelta(days=2)
+        assert "Last chance" not in nudge_text(make_job(deadline=later), ["<@1>"])

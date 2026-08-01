@@ -23,6 +23,10 @@ class Job:
     deadline: datetime | None
     eligible_batches: list[str]
     salary_note: str | None
+    logo_url: str | None = None
+    cgpa_cutoff: str | None = None
+    allows_backlogs: bool | None = None
+    selection_process: str | None = None
     # True when the posting carries no eligibility rows at all. We surface those
     # rather than dropping them, because a silent miss is the failure that
     # actually costs a placement.
@@ -74,21 +78,81 @@ def _earliest_deadline(availabilities: list[dict[str, Any]]) -> datetime | None:
     return min(deadlines) if deadlines else None
 
 
-def _salary_note(salaries: list[dict[str, Any]]) -> str | None:
-    """Best-effort human summary of the salary rows, which vary by posting."""
-    for row in salaries:
-        for key in ("ctc", "total_ctc", "package", "gross_salary", "amount"):
-            value = row.get(key)
-            if value:
-                return f"{value}"
+def _rupees(value: Any) -> str | None:
+    """Render a pay figure, guessing the unit from its magnitude.
+
+    The portal stores these inconsistently -- some rows hold rupees, others
+    already hold lakhs. A figure in the hundreds of thousands is plainly annual
+    rupees; a small one is plainly already in lakhs. Anything else is passed
+    through untouched rather than mangled into a confident wrong number.
+    """
+    if value in (None, "", 0):
+        return None
+    try:
+        amount = float(value)
+    except (TypeError, ValueError):
+        return str(value).strip() or None
+    if amount >= 100_000:
+        return f"{amount / 100_000:.2f}".rstrip("0").rstrip(".") + " LPA"
+    if amount > 0:
+        return f"{amount:g} LPA"
     return None
+
+
+def _salary_note(salaries: list[dict[str, Any]]) -> str | None:
+    """Human summary of the pay rows, which vary in shape by posting."""
+    for row in salaries:
+        low = _rupees(row.get("min_ctc"))
+        high = _rupees(row.get("max_ctc"))
+        if low and high and low != high:
+            return f"{low} – {high}"
+        flat = low or high or _rupees(row.get("ctc"))
+        if flat:
+            return flat
+
+        stipend = row.get("stipend")
+        if stipend:
+            try:
+                monthly = float(stipend)
+                return f"₹{monthly:,.0f}/month stipend"
+            except (TypeError, ValueError):
+                return f"{stipend} stipend"
+    return None
+
+
+def _eligibility_details(eligibilities: list[dict[str, Any]]) -> tuple[str | None, bool | None]:
+    """The CGPA cutoff and whether backlogs are permitted, if stated."""
+    cutoff: str | None = None
+    backlogs: bool | None = None
+    for row in eligibilities:
+        if cutoff is None and row.get("cgpa"):
+            try:
+                cutoff = f"{float(row['cgpa']):g}"
+            except (TypeError, ValueError):
+                cutoff = str(row["cgpa"]).strip() or None
+        if backlogs is None:
+            if row.get("disallow_backlog_ever"):
+                backlogs = False
+            elif row.get("allow_backlogs") is not None:
+                backlogs = bool(row["allow_backlogs"])
+    return cutoff, backlogs
+
+
+def _https_url(value: Any) -> str | None:
+    """Only pass through a usable image URL; Discord rejects anything else."""
+    if not value or not isinstance(value, str):
+        return None
+    url = value.strip()
+    return url if url.startswith(("http://", "https://")) else None
 
 
 def build_job(row: dict[str, Any]) -> Job:
     eligibilities = row.get("job_eligibilities") or []
     availabilities = row.get("job_availabilities") or []
     salaries = row.get("job_salaries") or []
-    company = (row.get("companies") or {}).get("name") or "Unknown company"
+    company_row = row.get("companies") or {}
+    company = company_row.get("name") or "Unknown company"
+    cgpa_cutoff, allows_backlogs = _eligibility_details(eligibilities)
 
     batches: list[str] = []
     for eligibility in eligibilities:
@@ -109,6 +173,10 @@ def build_job(row: dict[str, Any]) -> Job:
         eligible_batches=unique_batches,
         salary_note=_salary_note(salaries),
         batch_unverified=not unique_batches,
+        logo_url=_https_url(company_row.get("logo_url")),
+        cgpa_cutoff=cgpa_cutoff,
+        allows_backlogs=allows_backlogs,
+        selection_process=(row.get("selection_process") or None),
     )
 
 
