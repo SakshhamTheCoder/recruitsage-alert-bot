@@ -98,6 +98,16 @@ def job_view(job: Job) -> discord.ui.View:
     view.add_item(
         discord.ui.Button(label="Open posting", style=discord.ButtonStyle.link, url=job.url)
     )
+    # Some postings are applied to on the company's own site rather than the
+    # portal, and that link is the one that matters when so.
+    if job.apply_url:
+        view.add_item(
+            discord.ui.Button(
+                label="Apply on company site",
+                style=discord.ButtonStyle.link,
+                url=job.apply_url,
+            )
+        )
     if job.jd_url:
         view.add_item(
             discord.ui.Button(

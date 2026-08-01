@@ -178,3 +178,22 @@ class TestNudgeText:
     def test_earlier_reminders_are_not_alarmist(self):
         later = datetime.now(timezone.utc) + timedelta(days=2)
         assert "Last chance" not in nudge_text(make_job(deadline=later), ["<@1>"])
+
+
+class TestApplyLink:
+    def test_company_apply_link_is_offered_when_present(self):
+        view = job_view(make_job(apply_url="https://careers.acme.com/123"))
+        labels = [i.label for i in view.children if getattr(i, "url", None)]
+        assert labels == ["Open posting", "Apply on company site"]
+
+    def test_absent_when_the_posting_has_none(self):
+        view = job_view(make_job(apply_url=None))
+        labels = [i.label for i in view.children if getattr(i, "url", None)]
+        assert labels == ["Open posting"]
+
+    def test_buttons_stay_within_one_action_row(self):
+        # Discord allows five components per row; exceeding it is a hard error.
+        view = job_view(
+            make_job(apply_url="https://careers.acme.com/1", jd_url="https://cdn/jd.pdf")
+        )
+        assert len(view.children) <= 5

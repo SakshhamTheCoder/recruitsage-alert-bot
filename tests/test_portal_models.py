@@ -248,3 +248,13 @@ class TestJdFiles:
 
     def test_no_jd_files_is_fine(self):
         assert build_job(job_row()).jd_url is None
+
+
+class TestApplyUrl:
+    def test_an_absolute_company_link_is_kept(self):
+        job = build_job(job_row(company_apply_url="https://careers.acme.com/123"))
+        assert job.apply_url == "https://careers.acme.com/123"
+
+    @pytest.mark.parametrize("bad", [None, "", "careers.acme.com", "  "])
+    def test_anything_unlinkable_is_dropped(self, bad):
+        assert build_job(job_row(company_apply_url=bad)).apply_url is None

@@ -28,6 +28,7 @@ class Job:
     allows_backlogs: bool | None = None
     selection_process: str | None = None
     jd_url: str | None = None
+    apply_url: str | None = None
     # True when the posting carries no eligibility rows at all. We surface those
     # rather than dropping them, because a silent miss is the failure that
     # actually costs a placement.
@@ -167,11 +168,13 @@ def _eligibility_details(eligibilities: list[dict[str, Any]]) -> tuple[str | Non
 
 
 def _jd_url(jd_files: list[dict[str, Any]]) -> str | None:
-    """A direct link to the job description, if one can be built.
+    """A direct link to the job description, when one is publicly reachable.
 
-    `file_path` is sometimes a full URL and sometimes a storage-relative path.
-    Only the former can be linked to with any confidence, so a relative path is
-    left alone rather than guessed into a broken link.
+    Most rows hold a path into a private storage bucket, which can only be
+    reached through a signed URL. Those expire, and a link button lives in a
+    Discord message indefinitely, so embedding one would produce a button that
+    works today and 404s next week. Only an absolute URL is linked; anything
+    else is left to the posting page, which the other button already opens.
     """
     ordered = sorted(jd_files, key=lambda row: (row.get("ordinal") or 0))
     for row in ordered:
@@ -221,6 +224,7 @@ def build_job(row: dict[str, Any]) -> Job:
         allows_backlogs=allows_backlogs,
         selection_process=(row.get("selection_process") or None),
         jd_url=_jd_url(jd_files),
+        apply_url=_https_url(row.get("company_apply_url")),
     )
 
 
