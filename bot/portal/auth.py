@@ -21,7 +21,26 @@ EXPIRY_MARGIN = timedelta(minutes=5)
 
 
 class PortalAuthError(RuntimeError):
-    """The stored refresh token no longer works and a browser login is needed."""
+    """The portal would not issue a session with the credentials given."""
+
+
+def describe_error(response: httpx.Response) -> str:
+    """Pull the human-readable reason out of a Supabase auth error.
+
+    The status code alone does not distinguish a wrong password from an
+    unconfirmed email or a disabled provider, and those need different things
+    done about them.
+    """
+    try:
+        payload = response.json()
+    except ValueError:
+        return response.text[:200].strip() or f"HTTP {response.status_code}"
+
+    for key in ("error_description", "msg", "message", "error", "code"):
+        value = payload.get(key)
+        if value:
+            return str(value)
+    return f"HTTP {response.status_code}"
 
 
 class SupabaseSession:
@@ -98,8 +117,9 @@ class SupabaseSession:
 
         if response.status_code in (400, 401):
             raise PortalAuthError(
-                "RecruitSage rejected the stored refresh token. Set PORTAL_EMAIL and "
-                "PORTAL_PASSWORD in .env so the bot can sign itself back in, or run "
+                "RecruitSage rejected the stored refresh token "
+                f"({describe_error(response)}). Set PORTAL_EMAIL and PORTAL_PASSWORD "
+                "in .env so the bot can sign itself back in, or run "
                 "`python -m scripts.link_session` to capture a new token."
             )
         response.raise_for_status()
@@ -122,14 +142,15 @@ class SupabaseSession:
 
         if response.status_code == 400:
             raise PortalAuthError(
-                f"RecruitSage rejected the password for {self._email}. Check "
-                "PORTAL_EMAIL and PORTAL_PASSWORD, and confirm you can sign in with "
-                "them in a browser."
+                f"RecruitSage rejected the password for {self._email} "
+                f"({describe_error(response)}). Run "
+                "`python -m scripts.check_auth` to see the full response."
             )
         if response.status_code == 422:
             raise PortalAuthError(
-                "RecruitSage has password sign-in disabled for this account. Use "
-                "`python -m scripts.link_session` instead."
+                "RecruitSage has password sign-in disabled for this account "
+                f"({describe_error(response)}). Use `python -m scripts.link_session` "
+                "instead."
             )
         response.raise_for_status()
         self._adopt(response.json())

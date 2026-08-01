@@ -124,3 +124,49 @@ async def test_headers_carry_both_the_anon_key_and_the_bearer_token():
     headers = await session.headers()
     assert headers["apikey"] == "anon"
     assert headers["Authorization"] == "Bearer new-access"
+
+
+class TestDescribeError:
+    """The reason matters more than the status code: 400 covers a wrong
+    password, an unconfirmed email and a disabled provider alike."""
+
+    @pytest.mark.parametrize(
+        "payload,expected",
+        [
+            ({"error_description": "Invalid login credentials"}, "Invalid login credentials"),
+            ({"msg": "Email not confirmed"}, "Email not confirmed"),
+            ({"message": "Signups not allowed"}, "Signups not allowed"),
+            ({"error": "invalid_grant"}, "invalid_grant"),
+            ({"code": "email_provider_disabled"}, "email_provider_disabled"),
+        ],
+    )
+    def test_reads_whichever_key_supabase_used(self, payload, expected):
+        from bot.portal.auth import describe_error
+
+        response = httpx.Response(400, json=payload)
+        assert describe_error(response) == expected
+
+    def test_falls_back_to_the_status_code(self):
+        from bot.portal.auth import describe_error
+
+        assert describe_error(httpx.Response(400, json={})) == "HTTP 400"
+
+    def test_handles_a_non_json_body(self):
+        from bot.portal.auth import describe_error
+
+        assert describe_error(httpx.Response(502, text="Bad Gateway")) == "Bad Gateway"
+
+
+@pytest.mark.asyncio
+async def test_the_server_reason_reaches_the_error_message():
+    def transport(request):
+        return httpx.Response(
+            400, json={"error_description": "Invalid login credentials"}, request=request
+        )
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(transport))
+    session = SupabaseSession(
+        api_url=API, anon_key="anon", client=client, email="s@thapar.edu", password="pw"
+    )
+    with pytest.raises(PortalAuthError, match="Invalid login credentials"):
+        await session.access_token()
