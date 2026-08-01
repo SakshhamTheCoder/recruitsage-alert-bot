@@ -141,10 +141,21 @@ class SupabaseSession:
         )
 
         if response.status_code == 400:
+            detail = describe_error(response)
+            # Turnstile guards the login form. Only a person can clear it, so
+            # password sign-in is simply unavailable here -- say so rather than
+            # sending someone off to check a password that was never read.
+            if "captcha" in detail.lower():
+                raise PortalAuthError(
+                    "RecruitSage requires a CAPTCHA to sign in, so the bot cannot use "
+                    "a password. Sign in yourself and capture the session instead: "
+                    "`python -m scripts.link_session`. Then clear PORTAL_PASSWORD "
+                    "from .env."
+                )
             raise PortalAuthError(
                 f"RecruitSage rejected the password for {self._email} "
-                f"({describe_error(response)}). Run "
-                "`python -m scripts.check_auth` to see the full response."
+                f"({detail}). Run `python -m scripts.check_auth` to see the full "
+                "response."
             )
         if response.status_code == 422:
             raise PortalAuthError(

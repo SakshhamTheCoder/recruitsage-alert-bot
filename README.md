@@ -80,15 +80,17 @@ role to ping, e.g. `@2027`) and `OWNER_DISCORD_ID` (yourself).
 
 **4. Give it portal credentials**
 
-If your RecruitSage account has email/password sign-in, just set `PORTAL_EMAIL`
-and `PORTAL_PASSWORD` in `.env`. The bot then creates its own session and signs
-itself back in whenever one expires — nothing to maintain.
-
-Failing that, capture a token from a browser session:
-
 ```bash
 python -m scripts.link_session
 ```
+
+You sign in, and the bot reuses the session you created.
+
+Password sign-in is not an option against recruit.thapar.edu: its login form
+sits behind a Cloudflare Turnstile CAPTCHA, which refuses the request before any
+credential is read. Only a person can clear that, which is the point of it. Token
+refresh is unaffected, so the session captured below keeps working normally.
+`scripts.check_auth` will say so plainly if you try.
 
 Sign in via an **incognito window** first, and close it afterwards without
 logging out. A normal tab keeps refreshing the same session in the background,

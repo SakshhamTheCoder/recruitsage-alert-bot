@@ -22,6 +22,17 @@ from bot.portal import browser_headers
 
 # What Supabase's error codes actually mean for someone trying to fix this.
 EXPLANATIONS = {
+    "captcha_failed": (
+        "The portal requires a CAPTCHA to sign in, which only a person can\n"
+        "  complete. RecruitSage uses Cloudflare Turnstile on its login form, so\n"
+        "  PORTAL_EMAIL and PORTAL_PASSWORD cannot be used by the bot at all.\n\n"
+        "  This is not a problem with your password -- the request was refused\n"
+        "  before your credentials were ever looked at.\n\n"
+        "  Use the token route instead. You sign in yourself, CAPTCHA included,\n"
+        "  and the bot reuses that session:\n"
+        "      python -m scripts.link_session\n\n"
+        "  Then clear PORTAL_PASSWORD from .env so the bot stops trying this."
+    ),
     "invalid_credentials": (
         "The email and password pair is not accepted.\n"
         "  If you signed up through Google, the account may still have no password\n"
