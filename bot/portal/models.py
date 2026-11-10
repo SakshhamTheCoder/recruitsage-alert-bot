@@ -43,6 +43,10 @@ class Job:
     # rather than dropping them, because a silent miss is the failure that
     # actually costs a placement.
     batch_unverified: bool = False
+    # Numeric pay, for statistics. `salary_note` is for people; these are for
+    # arithmetic. Both are None when the posting states no usable INR figure.
+    ctc_lpa: float | None = None
+    stipend_monthly: float | None = None
 
     @property
     def url(self) -> str:
@@ -115,6 +119,46 @@ def _rupees(value: Any) -> str | None:
     return None
 
 
+_INR = ("", "INR", "₹", "RS", "RUPEE", "RUPEES")
+
+
+def _positive(value: Any) -> float | None:
+    try:
+        amount = float(value)
+    except (TypeError, ValueError):
+        return None
+    return amount if amount > 0 else None
+
+
+def _to_lakhs(value: Any) -> float | None:
+    """Numeric twin of `_rupees`: same magnitude rule, but a number or None."""
+    amount = _positive(value)
+    if amount is None:
+        return None
+    return amount / 100_000 if amount >= 100_000 else amount
+
+
+def _pay_figures(salaries: list[dict[str, Any]]) -> tuple[float | None, float | None]:
+    """(CTC in lakhs, monthly stipend), each taken from the first row stating it.
+
+    A range with no flat CTC contributes its midpoint. Non-rupee rows are
+    skipped, since lakh conversion would be wrong for them.
+    """
+    ctc: float | None = None
+    stipend: float | None = None
+    for row in salaries:
+        if str(row.get("currency") or "").strip().upper() not in _INR:
+            continue
+        if ctc is None:
+            low, high = _to_lakhs(row.get("min_ctc")), _to_lakhs(row.get("max_ctc"))
+            ctc = _to_lakhs(row.get("ctc"))
+            if ctc is None:
+                ctc = (low + high) / 2 if low and high else low or high
+        if stipend is None:
+            stipend = _positive(row.get("stipend"))
+    return ctc, stipend
+
+
 def _stipend(value: Any) -> str | None:
     if value in (None, "", 0):
         return None
@@ -137,7 +181,7 @@ def _salary_note(salaries: list[dict[str, Any]]) -> str | None:
         currency = str(row.get("currency") or "").strip().upper()
         as_money = (
             _rupees
-            if currency in ("", "INR", "₹", "RS", "RUPEE", "RUPEES")
+            if currency in _INR
             else lambda v: (f"{v:,} {currency}" if isinstance(v, (int, float)) else None)
         )
 
@@ -213,6 +257,7 @@ def build_job(row: dict[str, Any]) -> Job:
     company_row = row.get("companies") or {}
     company = company_row.get("name") or "Unknown company"
     cgpa_cutoff, allows_backlogs = _eligibility_details(eligibilities)
+    ctc_lpa, stipend_monthly = _pay_figures(salaries)
 
     batches: list[str] = []
     for eligibility in eligibilities:
@@ -239,6 +284,8 @@ def build_job(row: dict[str, Any]) -> Job:
         selection_process=(row.get("selection_process") or None),
         jd_url=_jd_url(jd_files),
         apply_url=_https_url(row.get("company_apply_url")),
+        ctc_lpa=ctc_lpa,
+        stipend_monthly=stipend_monthly,
     )
 
 

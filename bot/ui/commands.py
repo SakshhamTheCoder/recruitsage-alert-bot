@@ -12,6 +12,7 @@ import discord
 
 from ..config import ConfigError
 from ..settings import TUNABLES
+from ..stats import render, summarize
 from .embeds import job_embed
 from .views import job_view
 
@@ -186,6 +187,24 @@ def register_commands(bot) -> None:
         ordered = sorted(service.tracked_jobs(), key=lambda job: job.deadline or undated)
         view = JobPages(ordered, bot.store, interaction.user.id)
         await interaction.response.send_message(view.content(), view=view, ephemeral=True)
+
+    @bot.tree.command(name="stats", description="Average CTC and stipend across posted roles")
+    @discord.app_commands.describe(cgpa="Your CGPA: only count roles whose cutoff you clear")
+    async def stats(
+        interaction: discord.Interaction,
+        cgpa: discord.app_commands.Range[float, 0, 10] | None = None,
+    ) -> None:
+        service = bot.service
+        if service is None or not service.history():
+            await interaction.response.send_message(
+                "No data yet — the first portal check may still be pending.", ephemeral=True
+            )
+            return
+
+        batch = bot.settings.target_batch
+        await interaction.response.send_message(
+            render(summarize(service.history(), cgpa), batch, cgpa), ephemeral=True
+        )
 
     config_group = discord.app_commands.Group(
         name="config",

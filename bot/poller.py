@@ -18,7 +18,7 @@ import discord
 
 from .config import Config
 from .settings import Settings
-from .portal import Job, PortalAuthError, PortalClient, PortalError
+from .portal import Job, PortalAuthError, PortalClient, PortalError, is_open
 from .scheduling import due_nudges, plan_announcement
 from .store import Store
 from .ui import job_embed, job_view, nudge_text
@@ -47,6 +47,9 @@ class AlertService:
         # Latest fetch, kept in memory so reminders can render a full posting
         # without denormalising every field into SQLite.
         self._jobs: dict[str, Job] = {}
+        # Every posting for the batch, closed ones too, from that same fetch.
+        # Feeds /stats without a second portal request.
+        self._history: list[Job] = []
         self._auth_failure_reported = False
         self._quiet_hours_logged = False
         self._last_poll: datetime | None = None
@@ -66,6 +69,9 @@ class AlertService:
     @property
     def session_healthy(self) -> bool:
         return not self._auth_failure_reported
+
+    def history(self) -> list[Job]:
+        return list(self._history)
 
     def tracked_jobs(self) -> list[Job]:
         return list(self._jobs.values())
@@ -128,7 +134,7 @@ class AlertService:
         self._quiet_hours_logged = False
 
         try:
-            jobs = await self._portal.fetch_jobs(self._settings.target_batch)
+            history = await self._portal.fetch_batch(self._settings.target_batch)
         except PortalAuthError as exc:
             await self._report_auth_failure(str(exc))
             return
@@ -138,6 +144,10 @@ class AlertService:
 
         self._auth_failure_reported = False
         self._last_poll = now
+        self._history = history
+        # Closed postings are history only: announcing or tracking them would
+        # post months-old openings into the channel.
+        jobs = [job for job in history if is_open(job, now)]
         self._jobs = {job.id: job for job in jobs}
 
         known = self._store.known_job_ids()

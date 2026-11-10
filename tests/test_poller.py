@@ -60,7 +60,7 @@ class FakePortal:
     def __init__(self):
         self.jobs: list = []
 
-    async def fetch_jobs(self, target_batch):
+    async def fetch_batch(self, target_batch):
         return list(self.jobs)
 
 

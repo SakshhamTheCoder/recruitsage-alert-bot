@@ -50,22 +50,24 @@ class PortalClient:
         payload = response.json()
         return payload if isinstance(payload, list) else [payload]
 
+    async def fetch_batch(self, target_batch: str) -> list[Job]:
+        """Every posting open to `target_batch`, closed ones included.
+
+        The one place the portal is read for postings. The poller keeps the whole
+        result for statistics and filters it down for alerts, so no command ever
+        needs a request of its own.
+        """
+        rows = await self._get("jobs_posted", {"select": JOB_SELECT})
+        jobs = [build_job(row) for row in rows]
+        relevant = [job for job in jobs if matches_batch(job, target_batch)]
+        log.info("Fetched %d postings: %d for batch %s", len(jobs), len(relevant), target_batch)
+        return relevant
+
     async def fetch_jobs(self, target_batch: str) -> list[Job]:
-        """Postings open to `target_batch` whose deadline has not passed.
+        """Postings for `target_batch` whose deadline has not passed.
 
         The portal keeps closed postings in the table indefinitely, so without
         the deadline filter every listing fills up with openings from months ago
         and buries the handful that can still be applied to.
         """
-        rows = await self._get("jobs_posted", {"select": JOB_SELECT})
-        jobs = [build_job(row) for row in rows]
-        relevant = [job for job in jobs if matches_batch(job, target_batch)]
-        still_open = [job for job in relevant if is_open(job)]
-        log.info(
-            "Fetched %d postings: %d for batch %s, %d still open",
-            len(jobs),
-            len(relevant),
-            target_batch,
-            len(still_open),
-        )
-        return still_open
+        return [job for job in await self.fetch_batch(target_batch) if is_open(job)]
