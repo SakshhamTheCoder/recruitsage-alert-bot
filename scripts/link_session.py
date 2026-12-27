@@ -163,8 +163,8 @@ def read_anon_key() -> str:
                 if key:
                     return key
     raise SystemExit(
-        "PORTAL_ANON_KEY is not set in .env. Copy .env.example to .env first "
-        "(the key is already filled in there)."
+        "PORTAL_ANON_KEY is not set in .env. Copy .env.example to .env, then add "
+        "the key. The README section 'Link your portal session' says where to find it."
     )
 
 

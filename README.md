@@ -141,8 +141,7 @@ refresh is unaffected, so the session captured below keeps working normally.
 Sign in via an **incognito window** first, and close it afterwards without
 logging out. A normal tab keeps refreshing the same session in the background,
 and since refresh tokens rotate on use, the browser and the bot invalidate each
-other within hours. With a password configured this does not matter, because
-the bot can always start a session of its own.
+other within hours.
 
 Note that logging out on *any* device may revoke every session for your
 account, including the bot's — the portal calls `signOut()` without a scope in
@@ -192,7 +191,11 @@ sudo systemctl enable --now recruitsage-bot
 journalctl -u recruitsage-bot -f
 ```
 
-or **Docker**, which needs no venv at all:
+Edit `User` and the paths in the service file first if your user or clone
+location differ.
+
+or **Docker**. The bot then runs without the venv, but the one-time setup above
+still needs it:
 
 ```bash
 docker compose up -d --build
@@ -260,7 +263,7 @@ The whole portal surface is two endpoints:
 ## 🔒 Security and privacy
 
 - **Postings with no batch data are shown anyway**, labelled
-  "Not stated on the posting". Missing a real opening costs a placement;
+  "Not stated — shown just in case". Missing a real opening costs a placement;
   an extra alert costs a glance.
 - **The refresh token in `.env` is as sensitive as your password.** It grants
   access to your placement account. `.env` and `data/` are gitignored — keep
@@ -296,3 +299,7 @@ now:
 It is announced on the next dispatch tick, within a minute, provided you are
 inside active hours. Reminder history for that posting is cleared too, so it
 behaves exactly like a fresh discovery.
+
+## 📄 License
+
+[MIT](LICENSE)

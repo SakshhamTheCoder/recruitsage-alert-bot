@@ -176,9 +176,8 @@ class Config:
         )
         if not refresh_token and not has_password:
             raise ConfigError(
-                "No portal credentials. Set PORTAL_EMAIL and PORTAL_PASSWORD in .env "
-                "(preferred — the bot can then recover on its own), or run "
-                "`python -m scripts.link_session` to capture a refresh token."
+                "No portal credentials. Run `python -m scripts.link_session` to capture "
+                "a refresh token."
             )
 
         guild_id = _required_int("DISCORD_GUILD_ID")

@@ -118,8 +118,7 @@ class SupabaseSession:
         if response.status_code in (400, 401):
             raise PortalAuthError(
                 "RecruitSage rejected the stored refresh token "
-                f"({describe_error(response)}). Set PORTAL_EMAIL and PORTAL_PASSWORD "
-                "in .env so the bot can sign itself back in, or run "
+                f"({describe_error(response)}). Run "
                 "`python -m scripts.link_session` to capture a new token."
             )
         response.raise_for_status()
@@ -129,8 +128,7 @@ class SupabaseSession:
         """Start a fresh session with email and password."""
         if not self.can_sign_in:
             raise PortalAuthError(
-                "No usable credentials. Set PORTAL_EMAIL and PORTAL_PASSWORD in .env, "
-                "or run `python -m scripts.link_session`."
+                "No usable credentials. Run `python -m scripts.link_session`."
             )
 
         response = await self._client.post(
