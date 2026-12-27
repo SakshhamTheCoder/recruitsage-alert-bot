@@ -1,22 +1,59 @@
-# RecruitSage alert bot
+<div align="center">
 
-Watches the Thapar placement portal for postings open to a given batch and
-alerts a Discord server before deadlines close — without pinging anyone at 4am,
-and without pinging you at all once you have applied.
+# 🔔 RecruitSage Alert Bot
 
-## How it works
+**Placement deadlines that find you, not the other way round.**
 
-RecruitSage is a React app backed by Supabase. The bot signs in with the same
-session your browser uses and reads the same tables the portal's own web app
-reads, so it only ever sees what you can see.
+A self-hosted Discord bot that watches the Thapar placement portal for postings open to your batch,<br/>
+reminds you before they close, and stops the moment you say you're done.
 
-- `jobs_posted` + `job_eligibilities` → postings open to your batch
-- `job_availabilities.application_deadline` → when to remind you
+![Python](https://img.shields.io/badge/python-3.12-blue?style=flat-square&logo=python&logoColor=white)
+![Discord](https://img.shields.io/badge/discord.py-bot-5865F2?style=flat-square&logo=discord&logoColor=white)
+![Docker](https://img.shields.io/badge/docker-ready-2496ED?style=flat-square&logo=docker&logoColor=white)
+![Portal access](https://img.shields.io/badge/portal%20access-read%20only-brightgreen?style=flat-square)
 
-The portal is used to *find* postings, and for nothing else. It is read-only,
-and the bot never looks at anyone's application records.
+</div>
 
-## Knowing when to stop alerting
+> [!IMPORTANT]
+> Unofficial student project. Not affiliated with or endorsed by Thapar Institute or RecruitSage.
+> It uses your own session, against your own account. Check your institute's rules before running it.
+
+<details>
+<summary><kbd>Table of contents</kbd></summary>
+
+- [✨ Features](#-features)
+- [🚀 Quick start](#-quick-start)
+- [🛳 Deploying](#-deploying)
+- [💬 Commands](#-commands)
+- [⚙️ Configuration](#️-configuration)
+- [🧠 How it works](#-how-it-works)
+- [🔒 Security and privacy](#-security-and-privacy)
+- [🧪 Development](#-development)
+
+</details>
+
+## ✨ Features
+
+- **New posting alerts** for your batch, with buttons to open, apply on the company site and read the JD.
+- **Deadline reminders** at 48h, 24h, 6h and 2h, never during quiet hours and never after the deadline.
+- **Per-person tracking.** *I applied* or *Not for me* stops your reminders, not your friends'.
+- **Search and stats** from Discord: pending, applied, every tracked posting, average CTC and stipend.
+- **Change settings live** with `/config`, no restart.
+- **Read only.** It never writes to the portal and never looks at application records.
+
+### Alerts that respect your sleep
+
+Reminders fire at 48h, 24h, 6h and 2h before a deadline, clamped into your
+active hours (default 07:00–01:00 IST):
+
+- A reminder landing in quiet hours moves **earlier**, never later. A 03:00
+  deadline is nudged at 00:59, because 07:00 would be four hours too late.
+- Reminders that collapse onto the same moment are merged into one ping.
+- A new posting found at 04:00 is held until 07:00 — unless its deadline falls
+  before then, in which case it goes out immediately.
+- A reminder whose slot already passed is dropped, not fired late.
+
+### Knowing when to stop
 
 The buttons are the only signal, for everyone including you:
 
@@ -39,28 +76,16 @@ There is no way to detect a friend's application status without holding their
 portal login, and row-level security means one account can never see another's
 records — so buttons are the mechanism for everybody.
 
-## When alerts arrive
+## 🚀 Quick start
 
-Reminders fire at 48h, 24h, 6h and 2h before a deadline, clamped into your
-active hours (default 07:00–01:00 IST):
-
-- A reminder landing in quiet hours moves **earlier**, never later. A 03:00
-  deadline is nudged at 00:59, because 07:00 would be four hours too late.
-- Reminders that collapse onto the same moment are merged into one ping.
-- A new posting found at 04:00 is held until 07:00 — unless its deadline falls
-  before then, in which case it goes out immediately.
-- A reminder whose slot already passed is dropped, not fired late.
-
-## Setup
-
-**1. Install**
+### 1. Install
 
 ```bash
 pip install -r requirements.txt
 cp .env.example .env
 ```
 
-**2. Create the Discord bot**
+### 2. Create the Discord bot
 
 At <https://discord.com/developers/applications>: New Application → Bot →
 Reset Token, and copy the token into `DISCORD_TOKEN`.
@@ -81,7 +106,7 @@ That last permission is what lets the bot actually ping. Without it, alerts
 still post but notify nobody, which looks identical to the bot being down. The
 bot checks this at startup and logs a warning if it cannot ping.
 
-**3. Fill in the IDs**
+### 3. Fill in the IDs
 
 Turn on Developer Mode in Discord (Settings → Advanced), then right-click to
 copy IDs for `DISCORD_GUILD_ID`, `ANNOUNCE_CHANNEL_ID`, `BATCH_ROLE_ID` (the
@@ -93,7 +118,13 @@ channel, leaving the announce channel as a clean list of new postings. Leave it
 blank to keep everything together. Reminders sent to a separate channel carry a
 link back to the original announcement, since a reply cannot cross channels.
 
-**4. Give it portal credentials**
+### 4. Link your portal session
+
+First set `PORTAL_ANON_KEY` in `.env`. It is the public key the portal's own web app sends with
+every request: sign in to the portal, open DevTools → Network, pick any request to
+`api.recruit.thapar.edu`, and copy its `apikey` header.
+
+Then capture your session:
 
 ```bash
 python -m scripts.link_session
@@ -117,7 +148,7 @@ Note that logging out on *any* device may revoke every session for your
 account, including the bot's — the portal calls `signOut()` without a scope in
 at least one place, which defaults to global.
 
-**5. Seed, so launch day is not a wall of messages**
+### 5. Seed, so launch day is not a wall of messages
 
 ```bash
 python -m scripts.seed
@@ -127,13 +158,13 @@ Records every posting currently open as already announced. Without it, the
 first run announces all of them at once. Deadline reminders still apply to
 seeded postings — this suppresses the burst, not the reminders.
 
-**6. Run**
+### 6. Run
 
 ```bash
 python -m bot
 ```
 
-## Deploying to a VPS
+## 🛳 Deploying
 
 Debian and Ubuntu refuse `pip install` into the system Python (PEP 668), so use
 a virtual environment:
@@ -172,7 +203,7 @@ Either way, keep `data/` — it holds the alert history and the current refresh
 token. Losing it means re-linking the session and re-announcing every open
 posting.
 
-## Commands
+## 💬 Commands
 
 All replies are ephemeral — only you see them.
 
@@ -194,7 +225,64 @@ one is rejected without disturbing what is running, and changes persist across
 restarts. Everything else — Discord IDs, portal credentials — stays in `.env`,
 because a bot that can reconfigure its own connection can disconnect itself.
 
-## Testing the alert path
+## ⚙️ Configuration
+
+Everything below is optional; defaults are shown.
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `TARGET_BATCH` | `2027` | Matched against `eligible_batches` |
+| `ACTIVE_HOURS_START` | `07:00` | Window may wrap past midnight |
+| `ACTIVE_HOURS_END` | `01:00` | |
+| `NUDGE_OFFSETS_HOURS` | `48,24,6,2` | Hours before deadline |
+| `POLL_INTERVAL_MINUTES` | `15` | How often the portal is checked |
+| `TIMEZONE` | `Asia/Kolkata` | |
+
+## 🧠 How it works
+
+RecruitSage is a React app backed by Supabase. The bot signs in with the same
+session your browser uses and reads the same tables the portal's own web app
+reads, so it only ever sees what you can see.
+
+- `jobs_posted` + `job_eligibilities` → postings open to your batch
+- `job_availabilities.application_deadline` → when to remind you
+
+The portal is used to *find* postings, and for nothing else. It is read-only,
+and the bot never looks at anyone's application records.
+
+The whole portal surface is two endpoints:
+
+| Call | Why |
+| --- | --- |
+| `POST /auth/v1/token` | Renew your session |
+| `GET /rest/v1/jobs_posted` | Read postings, with company, salary, eligibility, deadline and JD files |
+
+## 🔒 Security and privacy
+
+- **Postings with no batch data are shown anyway**, labelled
+  "Not stated on the posting". Missing a real opening costs a placement;
+  an extra alert costs a glance.
+- **The refresh token in `.env` is as sensitive as your password.** It grants
+  access to your placement account. `.env` and `data/` are gitignored — keep
+  them that way, and treat whoever runs the VPS as someone who can read your
+  portal data.
+- **The portal is polled, not pushed.** A posting created two minutes after a
+  poll is announced on the next one.
+- **Deadline changes are picked up**, but a posting is only announced once.
+- **Nothing leaves your machine** except requests to the portal and messages to your Discord server.
+
+## 🧪 Development
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
+The scheduling rules and the portal parsing are the parts most likely to fail
+silently, so they carry the most tests — including a property check that no
+alert ever lands in quiet hours or after a deadline.
+
+### Testing the alert path
 
 Seeding marks everything as already announced, so announcements and buttons are
 not exercised until a genuinely new posting appears. To watch the whole chain
@@ -208,40 +296,3 @@ now:
 It is announced on the next dispatch tick, within a minute, provided you are
 inside active hours. Reminder history for that posting is cleared too, so it
 behaves exactly like a fresh discovery.
-
-## Configuration
-
-Everything below is optional; defaults are shown.
-
-| Variable | Default | Notes |
-| --- | --- | --- |
-| `TARGET_BATCH` | `2027` | Matched against `eligible_batches` |
-| `ACTIVE_HOURS_START` | `07:00` | Window may wrap past midnight |
-| `ACTIVE_HOURS_END` | `01:00` | |
-| `NUDGE_OFFSETS_HOURS` | `48,24,6,2` | Hours before deadline |
-| `POLL_INTERVAL_MINUTES` | `15` | How often the portal is checked |
-| `TIMEZONE` | `Asia/Kolkata` | |
-
-## Things worth knowing
-
-- **Postings with no batch data are shown anyway**, labelled
-  "Not stated on the posting". Missing a real opening costs a placement;
-  an extra alert costs a glance.
-- **The refresh token in `.env` is as sensitive as your password.** It grants
-  access to your placement account. `.env` and `data/` are gitignored — keep
-  them that way, and treat whoever runs the VPS as someone who can read your
-  portal data.
-- **The portal is polled, not pushed.** A posting created two minutes after a
-  poll is announced on the next one.
-- **Deadline changes are picked up**, but a posting is only announced once.
-
-## Tests
-
-```bash
-pip install -r requirements-dev.txt
-python -m pytest
-```
-
-The scheduling rules and the portal parsing are the parts most likely to fail
-silently, so they carry the most tests — including a property check that no
-alert ever lands in quiet hours or after a deadline.
